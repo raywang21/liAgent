@@ -6,7 +6,7 @@ import numpy as np
 # 长期记忆向量库
 LONG_MEMORY_DB = "long_memory_db.json"
 # 向量化模型（轻量级，CPU可跑）
-embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
+embedding_model = SentenceTransformer('all-MiniLM-L6-v2', device='cuda')
 
 # 加载记忆库
 def load_memory_db():
@@ -128,8 +128,11 @@ TOOL_MAP = {
     "query_long_memory": query_long_memory
 }
 client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')  # 大家按需修改为自己的大模型
-MODEL ="deepseek-r1:1.5b"
-# MODEL ="qwen3.5:4b"
+MODEL ="qwen2.5:3b"
+#"qwen3.5:4b"
+#client = OpenAI(base_url='https://api.deepseek.com/v1', api_key='sk-f9c64fcbb45f4709ab553c45f8653f67')  # 大家按需修改为自己的大模型
+#MODEL ="deepseek-chat" 
+#deepseek-reasoner
 
 # 压缩上下文
 def compact_context(messages : list):
