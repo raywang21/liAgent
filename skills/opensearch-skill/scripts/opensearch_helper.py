@@ -13,24 +13,35 @@ import subprocess
 
 
 def resolve_host(args):
-    """Resolve host, port, and auth from args/env."""
-    host = args.host or os.environ.get("OPENSEARCH_HOST", "https://localhost")
-    port = args.port or os.environ.get("OPENSEARCH_PORT", "9200")
+    """Resolve host, port, and auth from args/env.
+
+    Port is extracted from the end of OPENSEARCH_HOST if present,
+    otherwise defaults to 9200. OPENSEARCH_PORT is ignored.
+    """
+    raw = args.host or os.environ.get("OPENSEARCH_HOST", "https://localhost")
     user = args.user or os.environ.get("OPENSEARCH_USER")
     password = args.passwd or os.environ.get("OPENSEARCH_PASS")
     verify_ssl = False  # Default to skip SSL verification for development clusters
     if os.environ.get("OPENSEARCH_VERIFY_SSL", "").lower() == "false":
         verify_ssl = False
 
-    # Ensure proper protocol prefix
-    if not host.startswith("http"):
-        host = "https://" + host
-
-    # Strip port from host if it's already included (e.g., OPENSEARCH_HOST=https://localhost:9200)
     import re
-    host_clean = re.sub(r":\d+$", "", host)  # remove trailing :port
 
-    base_url = f"{host_clean}:{port}"
+    # Ensure proper protocol prefix
+    if not raw.startswith("http"):
+        raw = "https://" + raw
+
+    # Extract port from end of host (e.g. https://localhost:9200 → host=https://localhost, port=9200)
+    # If no port in host, default to 9200
+    m = re.match(r"^(.+?):(\d+)$", raw)
+    if m:
+        host = m.group(1)
+        port = m.group(2)
+    else:
+        host = raw
+        port = "9200"
+
+    base_url = f"{host}:{port}"
     return base_url, user, password, verify_ssl
 
 
