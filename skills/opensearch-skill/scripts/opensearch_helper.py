@@ -18,7 +18,6 @@ def resolve_host(args):
     port = args.port or os.environ.get("OPENSEARCH_PORT", "9200")
     user = args.user or os.environ.get("OPENSEARCH_USER")
     password = args.passwd or os.environ.get("OPENSEARCH_PASS")
-    # SSL verification disabled by default (-k flag for self-signed certs)
     verify_ssl = False  # Default to skip SSL verification for development clusters
     if os.environ.get("OPENSEARCH_VERIFY_SSL", "").lower() == "false":
         verify_ssl = False
@@ -27,7 +26,11 @@ def resolve_host(args):
     if not host.startswith("http"):
         host = "https://" + host
 
-    base_url = f"{host}:{port}"
+    # Strip port from host if it's already included (e.g., OPENSEARCH_HOST=https://localhost:9200)
+    import re
+    host_clean = re.sub(r":\d+$", "", host)  # remove trailing :port
+
+    base_url = f"{host_clean}:{port}"
     return base_url, user, password, verify_ssl
 
 

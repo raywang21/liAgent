@@ -11,7 +11,16 @@ import numpy as np
 # 长期记忆向量库
 # ============================================================================
 LONG_MEMORY_DB = "long_memory_db.json"
-embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
+_embedding_model = None  # lazy load
+
+
+def _get_embedding_model():
+    global _embedding_model
+    if _embedding_model is None:
+        print("[info] 加载 embedding 模型（首次较慢）...", file=sys.stderr)
+        from sentence_transformers import SentenceTransformer
+        _embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
+    return _embedding_model
 
 
 def load_memory_db():
@@ -30,7 +39,8 @@ def save_memory_db(data):
 def save_long_memory(content: str) -> str:
     data = load_memory_db()
     data["docs"].append(content)
-    data["embeddings"].append(embedding_model.encode(content).astype(np.float32).tolist())
+    emb = _get_embedding_model()
+    data["embeddings"].append(emb.encode(content).astype(np.float32).tolist())
     save_memory_db(data)
     return f"✅ 记忆已保存：{content[:30]}..."
 
@@ -41,7 +51,7 @@ def query_long_memory(query: str, top_k=2) -> str:
     embs = data["embeddings"]
     if not docs:
         return "暂无长期记忆"
-    q_emb = embedding_model.encode(query).astype(np.float32)
+    q_emb = _get_embedding_model().encode(query).astype(np.float32)
     db_embs = np.array(embs, dtype=np.float32)
     scores = np.dot(q_emb, db_embs.T) / (np.linalg.norm(q_emb) * np.linalg.norm(db_embs, axis=1) + 1e-8)
     top_idx = np.argsort(scores)[::-1][:top_k]
@@ -195,14 +205,22 @@ def register_skill_tools():
         TOOLS.append(tool_def)
 
         # 闭包安全注册，用默认参数 sn=skill_name 捕获当前值
-        TOOL_MAP[tool_name] = lambda args, sn=skill_name: skill_invoke(sn, args)
+        # 支持两种调用方式：
+        #   skill_opensearch(args="--action list-indices")  ← 标准方式
+        #   skill_opensearch(action="list-indices")         ← LLM 自由发挥方式
+        TOOL_MAP[tool_name] = lambda args=None, sn=skill_name, **kwargs: skill_invoke(sn, args, kwargs)
 
 
 # --------------------------------------------------------------------------
 # Skill 执行
 # --------------------------------------------------------------------------
-def skill_invoke(skill_name: str, args: str) -> str:
-    """执行指定 skill 的 helper 脚本"""
+def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
+    """执行指定 skill 的 helper 脚本
+
+    支持两种调用方式：
+      skill_invoke("calc", args="2+2*3")
+      skill_invoke("opensearch", kwargs={"action": "list-indices"})
+    """
     meta = skill_meta.get(skill_name)
     if not meta:
         return f"Skill {skill_name} not found"
@@ -210,6 +228,24 @@ def skill_invoke(skill_name: str, args: str) -> str:
     scripts_dir = os.path.join(meta["dir"], "scripts")
     if not os.path.isdir(scripts_dir):
         return f"Skill {skill_name} has no scripts/ directory"
+
+    # 从 kwargs 重建 args 字符串：action="list-indices" → "--action list-indices"
+    # 也支持 '--action' = "list-indices"（LLM 自由发挥时 key 已含 --）
+    if kwargs:
+        reconstructed = []
+        for k, v in kwargs.items():
+            # 去掉 key 中已有的 - 或 -- 前缀，归一化
+            k_norm = k.lstrip("-")
+            if v is True:
+                reconstructed.append(f"--{k_norm}")
+            elif v is not False and v is not None:
+                reconstructed.append(f"--{k_norm}")
+                reconstructed.append(str(v))
+        if args:
+            reconstructed.append(str(args))
+        args = " ".join(reconstructed)
+    elif not args:
+        args = ""
 
     # 发现可执行文件：.py, .sh, 或有 executable 位的文件
     executables = []
@@ -233,7 +269,7 @@ def skill_invoke(skill_name: str, args: str) -> str:
         cmd = [script] + args.split()
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=os.environ)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:
@@ -378,4 +414,75 @@ def chat_loop():
 
 
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="liAgent — Minimal AI Agent with Skills")
+    parser.add_argument("--prompt", "-p", type=str, help="单次执行提示词（直接调用 LLM）")
+    parser.add_argument("--skill", nargs=2, metavar=("SKILL", "ARGS"),
+                        help="直接调用 skill，跳过 LLM。例：--skill calc '2+2*3'")
+    parser.add_argument("--list-skills", "-l", action="store_true", help="列出已加载的 skills")
+    parser.add_argument("--info", action="store_true", help="显示 Agent 信息和工具列表")
+    args = parser.parse_args()
+
+    # 启动时加载 skills
+    loaded_skills = load_skills()
+    register_skill_tools()
+
+    if args.info:
+        print(f"=== liAgent 信息 ===")
+        print(f"Model: {MODEL}")
+        print(f"Skills: {loaded_skills}")
+        print(f"Tools: {len(TOOLS)} 个（{len(TOOLS) - len(loaded_skills)} 个内置 + {len(loaded_skills)} 个 skill）")
+        for t in TOOLS:
+            print(f"  - {t['function']['name']}")
+        exit(0)
+
+    if args.list_skills:
+        print(f"已加载 {len(loaded_skills)} 个 skills:")
+        for name in loaded_skills:
+            meta = None
+            for sn, m in skill_meta.items():
+                if m["name"] == name:
+                    meta = m
+                    break
+            if meta:
+                desc = meta["description"][:60].replace("\n", " ")
+                print(f"  • {name}: {desc}...")
+        exit(0)
+
+    if args.skill:
+        skill_key, skill_args = args.skill
+        # 找 skill_key 对应的 skill_meta key
+        matched = None
+        for sn, m in skill_meta.items():
+            if m["name"] == skill_key:
+                matched = sn
+                break
+        if not matched:
+            print(f"❌ 未找到 skill: {skill_key}，已加载: {loaded_skills}")
+            exit(1)
+        print(f">>> 调用 skill_{skill_key}(args=\"{skill_args}\")")
+        result = skill_invoke(matched, args=skill_args)
+        print(f"Result: {result}")
+        exit(0)
+
+    if args.prompt:
+        print(f"[prompt] {args.prompt}")
+        messages = [{"role": "user", "content": args.prompt}]
+        try:
+            response = client.chat.completions.create(
+                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", timeout=30
+            )
+            msg = response.choices[0].message
+            if hasattr(msg, "tool_calls") and msg.tool_calls:
+                print(f"[tool_calls detected]")
+                for tc in msg.tool_calls:
+                    print(f"  → {tc.function.name}: {tc.function.arguments}")
+            else:
+                print(f"[reply] {msg.content}")
+        except Exception as e:
+            print(f"❌ LLM 调用失败: {e}")
+        exit(0)
+
+    # 无参数 → 交互模式
     chat_loop()
