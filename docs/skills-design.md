@@ -222,11 +222,51 @@ python scripts/opensearch_helper.py --action search --index my-index --query '{"
 |---------|---------|
 | `## When to Use` | Define when to invoke this skill (intent boundary) |
 | `## When NOT to Use` | Define when NOT to invoke (prevent misfire) |
-| `## Commands` | List all supported operations with examples |
+| `## Commands` | List all supported operations with **complete invocation examples** — see 5.3.1 |
 | `## Prerequisites` | What must be installed/configured before use |
 | `## References` | Point to `references/` subdirectory files |
 | `## Configuration` | Environment variables and config files |
 | `## Troubleshooting` | Common errors and solutions |
+
+#### 5.3.1 Commands Section — args Format Convention
+
+**Critical**: The `Commands` section examples must show **complete command lines** because the LLM learns the `args` format from these examples.
+
+```
+## Commands
+
+### List Indices
+python scripts/opensearch_helper.py --action list-indices
+
+### Cluster Health
+python scripts/opensearch_helper.py --action cluster-health
+```
+
+The LLM will call: `skill_opensearch(args="--action list-indices")`
+
+The `args` string is passed **as-is** to the helper script's `sys.argv`:
+
+```python
+# skill_invoke:
+cmd = ["python3", script] + args.split()
+# args="--action list-indices"
+# cmd = ["python3", "scripts/opensearch_helper.py", "--action", "list-indices"]
+# ✅ Correct: argparse sees --action list-indices
+```
+
+> ⚠️ **Anti-pattern** — do NOT write examples that omit the flag:
+> ```
+> python scripts/opensearch_helper.py list-indices    # ❌ WRONG
+> ```
+> LLM will call: `args="list-indices"` → argparse fails with "argument --action is required"
+
+#### 5.3.2 SKILL.md Body Truncation Rule
+
+The full SKILL.md body (up to 2000 characters) is embedded in the tool's `description` field.
+All **Commands** examples must appear within the **first 2000 characters** of the body,
+otherwise they may be truncated and the LLM cannot learn the correct `args` format.
+
+Keep the body concise and put the most important command examples near the top.
 
 ---
 
@@ -342,14 +382,25 @@ def build_skill_params(meta):
         "properties": {
             "args": {
                 "type": "string",
-                "description": "Skill arguments. Examples: 'list-indices', 'search --index myindex --query \"{\\\"match_all\\\":{}}\"'"
+                "description": (
+                    "Skill arguments as a single string. "
+                    "IMPORTANT: include all flags and options — "
+                    "pass the exact arguments the helper script expects. "
+                    "Examples: "
+                    "'--action list-indices', "
+                    "'--action search --index myindex --query \"{\\\"match_all\\\":{}}\"'"
+                )
             }
         },
         "required": ["args"]
     }
 ```
 
-> **v2 improvement**: Parse structured parameter docs from body. For now, v1 uses a flexible string argument and relies on the LLM reading the SKILL.md body to understand correct usage.
+> **Why args includes full flags?**
+> SKILL.md body examples show commands like `python scripts/opensearch_helper.py --action list-indices`.
+> The LLM must pass `--action list-indices` as a whole string (not just `list-indices`),
+> because the helper script uses `argparse` which expects flags like `--action`.
+> See Section 6.3.1 for details.
 
 ### 6.4 Skill Invocation
 
@@ -389,7 +440,8 @@ def skill_invoke(skill_name: str, args: str) -> str:
 
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-        return result.stdout or result.stderr or "(no output)"
+        output = result.stdout if result.returncode == 0 else result.stderr
+        return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:
         return f"Skill {skill_name} timed out after 30s"
     except Exception as e:
@@ -452,6 +504,9 @@ python scripts/calc.py "2**10"
 
 **Invocation**: `skill_calc(args="2+2*3")`
 
+> Note: The calc skill's helper script uses positional arguments (not flags),
+> so `args="2+2*3"` is correct (no `--action` prefix needed).
+
 ---
 
 ### 7.2 opensearch-skill
@@ -500,18 +555,16 @@ python scripts/opensearch_helper.py --action cluster-health
 ### Search
 python scripts/opensearch_helper.py --action search --index my-index --query '{"match_all":{}}'
 
+### Count Documents
+python scripts/opensearch_helper.py --action count --index my-index
+
 ## References
 - `references/configuration.md` — Connection setup
 ```
 
-**Invocation**: `skill_opensearch(args="list-indices")`
+**Invocation**: `skill_opensearch(args="--action list-indices")`
 
-**Supported arguments**:
-- `list-indices`
-- `list-indices --pattern "logs-*"`
-- `cluster-health`
-- `search --index my-index --query '{"match_all":{}}'`
-- `count --index my-index`
+> ⚠️ **Important**: `args` must include `--action` prefix. LLM learns from the examples above.
 
 ---
 
@@ -611,7 +664,7 @@ python scripts/myscript.py --action do-something
 |--------|----------------|---------------|
 | SKILL.md frontmatter | `name` + `description` | Full `metadata.openclaw` |
 | SKILL.md body | Ignored | Included in tool `description` (LLM self-reads) |
-| Tool parameters | `args: string` (unstructured) | `args: string` (v1, flexible) |
+| Tool parameters | `args: string` (unstructured) | `args: string` including full flags (e.g., `"--action list-indices"`) |
 | Script discovery | First `.py` only | All `.py`, `.sh`, + executable bits |
 | YAML parsing | Regex (brittle) | `PyYAML` (robust) |
 | Error handling | None | Per-skill try/except, graceful skip |
@@ -619,3 +672,4 @@ python scripts/myscript.py --action do-something
 | install/dependencies | Not declared | Declared in frontmatter |
 | When to Use / Not to Use | Not defined | Defined in body sections |
 | Body section standard | None | H1 + When to Use + Commands + References |
+| Commands examples convention | Not defined | Must include full flags so LLM learns correct `args` format |
