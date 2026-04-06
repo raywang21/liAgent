@@ -87,12 +87,51 @@ def action_search(base_url, user, password, verify_ssl, args):
         print("Error: --index is required for search", file=sys.stderr)
         sys.exit(1)
 
-    body = {"query": {"match_all": {}}, "size": 10}
+    body = {"query": {"match_all": {}}, "size": 100}
+
+    # Helper: try JSON first, fall back to Python dict repr (single-quote compat)
+    def parse_query(raw):
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            # LLM sometimes emits Python dict repr: {'match_all': {}}
+            import ast
+            try:
+                return ast.literal_eval(raw)
+            except Exception:
+                print(f"Error: failed to parse query: {raw}", file=sys.stderr)
+                sys.exit(1)
+
     if args.query:
-        body = json.loads(args.query)
+        body = parse_query(args.query) or body
+    elif getattr(args, "body_alias", None):
+        body = parse_query(args.body_alias) or body
     elif args.query_file:
         with open(args.query_file, "r", encoding="utf-8") as f:
             body = json.load(f)
+
+    # Ensure body has a "query" wrapper (OpenSearch requires it).
+    # Strategy:
+    # - If body already has "query" key → leave as-is
+    # - If body has ONLY top-level pagination/agg keys (size/from/_source/aggs/etc)
+    #   with NO query-like keys → wrap entire body as the query
+    # - Otherwise (bare query expression like {"match_all":{}}) → wrap in {"query": ...}
+    if "query" not in body:
+        top_level_params = {"size", "from", "_source", "_source_includes", "_source_excludes",
+                            "aggs", "aggregations", "sort", "highlight", "suggest",
+                            "track_total_hits", "search_after", "preference", "routing"}
+        top_keys = set(body.keys())
+        if top_keys <= top_level_params:
+            # No query clause keys → treat entire body as the query expression
+            body = {"query": body}
+        # else: has query clause keys mixed with or without top-level keys
+        # pass as-is (OpenSearch will return clear error if query is truly missing)
+
+    # Merge --size from CLI arg if provided (LLM sometimes passes size as separate kwarg)
+    if getattr(args, "size", None) is not None:
+        body["size"] = args.size
 
     result = curl_request(base_url, f"/{args.index}/_search", user, password, verify_ssl, method="POST", data=body)
     print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -133,9 +172,15 @@ def action_count(base_url, user, password, verify_ssl, args):
     body = None
     if args.query:
         body = json.loads(args.query)
+    elif getattr(args, "body_alias", None):
+        body = json.loads(args.body_alias)
     elif args.query_file:
         with open(args.query_file, "r", encoding="utf-8") as f:
             body = json.load(f)
+
+    if body is None:
+        # parse_query helper not in scope here, do inline
+        pass  # keep body=None for count without query
 
     if body:
         result = curl_request(base_url, f"/{args.index}/_count", user, password, verify_ssl, method="POST", data=body)
@@ -169,10 +214,12 @@ def main():
 
     parser.add_argument("--index", help="Target index name")
     parser.add_argument("--pattern", help="Index name pattern for list-indices (e.g., 'logs-*')")
-    parser.add_argument("--query", help="Query JSON string")
+    parser.add_argument("--query", help="Query JSON string (or full body with size, sort, etc.)")
+    parser.add_argument("--body", dest="body_alias", help="Alias for --query (accepted for compatibility)")
     parser.add_argument("--query-file", help="Path to query JSON file")
     parser.add_argument("--doc-id", help="Document ID for get-doc")
     parser.add_argument("--cat-target", help="Target for cat API (indices, nodes, shards, health, segments, plugins, thread_pool)")
+    parser.add_argument("--size", type=int, help="Number of results (merged into body if --query is also provided)")
 
     args = parser.parse_args()
     base_url, user, password, verify_ssl = resolve_host(args)

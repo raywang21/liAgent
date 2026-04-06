@@ -178,28 +178,40 @@ def register_skill_tools():
         body_for_llm = meta["body"][:2000]
         full_description = f"{meta['description']}\n\n{body_for_llm}"
 
+        # opensearch skill 特殊：支持 size/top 参数（LLM 经常想把 size 放在 JSON 外面）
+        if meta["name"] == "opensearch":
+            params = {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list-indices", "get-mapping", "search", "get-doc", "cluster-health", "cat", "count", "index-stats"]},
+                    "index": {"type": "string", "description": "Target index name"},
+                    "pattern": {"type": "string"},
+                    "query": {"type": "string", "description": "Query JSON string (must be valid JSON, include size/from inside the JSON under the 'query' key)"},
+                    "size": {"type": "integer", "description": "Number of results to return. IMPORTANT: place inside 'query' JSON, e.g. --query '{\"query\":{\"match_all\":{}}, \"size\":10}'"},
+                    "from": {"type": "integer"},
+                    "doc_id": {"type": "string"},
+                    "cat_target": {"type": "string"},
+                },
+                "required": ["action"]
+            }
+        else:
+            params = {
+                "type": "object",
+                "properties": {
+                    "args": {
+                        "type": "string",
+                        "description": "Skill arguments as a single string. Include all flags and options."
+                    }
+                },
+                "required": ["args"]
+            }
+
         tool_def = {
             "type": "function",
             "function": {
                 "name": tool_name,
                 "description": full_description,
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "args": {
-                            "type": "string",
-                            "description": (
-                                "Skill arguments as a single string. "
-                                "IMPORTANT: include all flags and options — "
-                                "pass the exact arguments the helper script expects. "
-                                "Examples: "
-                                "'--action list-indices', "
-                                "'--action search --index myindex --query \"{\\\"match_all\\\":{}}\"'"
-                            )
-                        }
-                    },
-                    "required": ["args"]
-                }
+                "parameters": params
             }
         }
         TOOLS.append(tool_def)
@@ -231,18 +243,24 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 
     # 从 kwargs 重建 args 字符串：action="list-indices" → "--action list-indices"
     # 也支持 '--action' = "list-indices"（LLM 自由发挥时 key 已含 --）
+    # 注意：JSON 值中的双引号需要特殊处理，避免 shell 转义问题
+    # 策略：把所有值整体用单引号包裹；JSON 值内的单引号替换为 '\''（shell 续写）
+    def shell_quote(s):
+        """把字符串安全地包裹在单引号中，处理值内嵌单引号的情况"""
+        s = str(s).replace("'", "'\\''")
+        return f"'{s}'"
+
     if kwargs:
         reconstructed = []
         for k, v in kwargs.items():
-            # 去掉 key 中已有的 - 或 -- 前缀，归一化
             k_norm = k.lstrip("-")
             if v is True:
                 reconstructed.append(f"--{k_norm}")
             elif v is not False and v is not None:
                 reconstructed.append(f"--{k_norm}")
-                reconstructed.append(str(v))
+                reconstructed.append(shell_quote(v))
         if args:
-            reconstructed.append(str(args))
+            reconstructed.append(shell_quote(args))
         args = " ".join(reconstructed)
     elif not args:
         args = ""
@@ -261,15 +279,19 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
     script, script_name = sorted(executables)[0]
 
     # 构建命令
+    # 注意：args 中可能包含 JSON 等复杂字符串（如 {"match_all": {}}），
+    # 不能用 str.split() 或 shlex.split() 拆分（会破坏 JSON）。
+    # 改用 shell=True，让 shell 正确处理引用和空格。
+    # args 来自 LLM（受信任输出），非用户输入，安全性可控。
     if script_name.endswith(".py"):
-        cmd = ["python3", script] + args.split()
+        cmd_str = f'python3 "{script}" {args}'
     elif script_name.endswith(".sh"):
-        cmd = ["bash", script] + args.split()
+        cmd_str = f'bash "{script}" {args}'
     else:
-        cmd = [script] + args.split()
+        cmd_str = f'"{script}" {args}'
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=os.environ)
+        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=os.environ, shell=True)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:
@@ -281,9 +303,10 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 # ============================================================================
 # LLM 配置
 # ============================================================================
-client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')
-MODEL = "qwen2.5:3b"
-
+#client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')
+#MODEL = "qwen2.5:3b"
+client = OpenAI(base_url='https://api.deepseek.com/v1', api_key='sk-f9c64fcbb45f4709ab553c45f8653f67')  # 大家按需修改为自己的大模型
+MODEL ="deepseek-chat" 
 
 # ============================================================================
 # 工具注册表（内置工具 + 动态 skill 工具）
@@ -470,16 +493,31 @@ if __name__ == "__main__":
         print(f"[prompt] {args.prompt}")
         messages = [{"role": "user", "content": args.prompt}]
         try:
+            # 第一轮：让 LLM 决定是否调用工具
             response = client.chat.completions.create(
                 model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", timeout=30
             )
             msg = response.choices[0].message
-            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                print(f"[tool_calls detected]")
-                for tc in msg.tool_calls:
-                    print(f"  → {tc.function.name}: {tc.function.arguments}")
-            else:
+
+            if not (hasattr(msg, "tool_calls") and msg.tool_calls):
                 print(f"[reply] {msg.content}")
+                exit(0)
+
+            # 有工具调用：执行工具 + 继续对话直到 LLM 给出最终回复
+            messages.append(msg.to_dict())
+            for tc in msg.tool_calls:
+                print(f"[tool] {tc.function.name}: {tc.function.arguments}")
+                tool_args = json.loads(tc.function.arguments)
+                tool_result = TOOL_MAP[tc.function.name](**tool_args)
+                messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": tool_result})
+                print(f"[tool result] {tool_result[:200]}")
+
+            # 第二轮：把工具结果发回 LLM，获取最终回复
+            response = client.chat.completions.create(
+                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", timeout=30
+            )
+            msg = response.choices[0].message
+            print(f"[reply] {msg.content}")
         except Exception as e:
             print(f"❌ LLM 调用失败: {e}")
         exit(0)

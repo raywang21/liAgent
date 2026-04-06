@@ -55,7 +55,11 @@ python scripts/opensearch_helper.py --action list-indices --pattern "logs-*"
 python scripts/opensearch_helper.py --action cluster-health
 
 ### Search Documents
-python scripts/opensearch_helper.py --action search --index my-index --query '{"match_all":{}}'
+**Important: The `--query` argument must be a valid JSON string. Place `"size"` and `"from"` inside the JSON, NOT as separate arguments. The JSON must start with `"query":` as the top-level key.**
+python scripts/opensearch_helper.py --action search --index my-index --query '{"query":{"match_all":{}}, "size":10, "from":0}'
+python scripts/opensearch_helper.py --action search --index my-index --query '{"query":{"match":{"title":"hello"}}, "size":10}'
+python scripts/opensearch_helper.py --action search --index my-index --query '{"query":{"range":{"age":{"gte":18}}}, "size":50, "from":0}'
+python scripts/opensearch_helper.py --action search --index my-index --query '{"query":{"term":{"status":"active"}}, "size":20, "_source":["id","name"]}'
 
 ### Count Documents
 python scripts/opensearch_helper.py --action count --index my-index
