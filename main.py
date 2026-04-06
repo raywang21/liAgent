@@ -1,15 +1,19 @@
 import json
+import os
+import subprocess
+import yaml
+
 from openai import OpenAI
 from sentence_transformers import SentenceTransformer, util
 import numpy as np
 
+# ============================================================================
 # 长期记忆向量库
+# ============================================================================
 LONG_MEMORY_DB = "long_memory_db.json"
-# 向量化模型（轻量级，CPU可跑）
-# embedding_model = SentenceTransformer('all-MiniLM-L6-v2', device='cuda')
 embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
 
-# 加载记忆库
+
 def load_memory_db():
     try:
         with open(LONG_MEMORY_DB, "r", encoding="utf-8") as f:
@@ -17,12 +21,12 @@ def load_memory_db():
     except:
         return {"docs": [], "embeddings": []}
 
-# 保存记忆库
+
 def save_memory_db(data):
     with open(LONG_MEMORY_DB, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
-# 工具1：保存长期记忆（LLM自主调用）
+
 def save_long_memory(content: str) -> str:
     data = load_memory_db()
     data["docs"].append(content)
@@ -30,7 +34,7 @@ def save_long_memory(content: str) -> str:
     save_memory_db(data)
     return f"✅ 记忆已保存：{content[:30]}..."
 
-# 工具2：检索相关记忆（LLM自主调用）
+
 def query_long_memory(query: str, top_k=2) -> str:
     data = load_memory_db()
     docs = data["docs"]
@@ -40,18 +44,21 @@ def query_long_memory(query: str, top_k=2) -> str:
     q_emb = embedding_model.encode(query).astype(np.float32)
     db_embs = np.array(embs, dtype=np.float32)
     scores = np.dot(q_emb, db_embs.T) / (np.linalg.norm(q_emb) * np.linalg.norm(db_embs, axis=1) + 1e-8)
-    print(scores)
     top_idx = np.argsort(scores)[::-1][:top_k]
     memories = [docs[i] for i in top_idx if scores[i] > 0.5]
     if not memories:
         return "未找到相关记忆"
     return "📌 相关记忆：\n" + "\n".join(memories)
 
-# 工具定义
+
+# ============================================================================
+# 内置工具函数
+# ============================================================================
 def read_file(file_path: str) -> str:
     """读取本地文件内容"""
     with open(file_path, "r", encoding="utf-8") as f:
         return f.read()
+
 
 def write_file(file_path: str, content: str) -> str:
     """写入内容到本地文件"""
@@ -59,16 +66,192 @@ def write_file(file_path: str, content: str) -> str:
         f.write(content)
     return f"文件写入成功，路径：{file_path}"
 
+
 def shell_exec(command: str) -> str:
-    """执行shell命令（仅用于安全环境，禁止执行未知命令）"""
-    import subprocess
+    """执行 shell 命令（仅用于安全环境，禁止执行未知命令）"""
     try:
         result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=10)
         return f"执行结果：\nstdout:{result.stdout}\nstderr:{result.stderr}"
     except Exception as e:
         return f"命令执行失败：{str(e)}"
 
-# 工具注册：LLM需要的函数描述格式
+
+# ============================================================================
+# Skill 系统
+# ============================================================================
+
+# 全局 skill 注册表
+skill_meta: dict = {}
+
+
+# --------------------------------------------------------------------------
+# SKILL.md 解析
+# --------------------------------------------------------------------------
+def parse_skill_md(path: str):
+    """解析 SKILL.md，返回 (frontmatter_dict, body_string)"""
+    with open(path, "r", encoding="utf-8") as f:
+        content = f.read()
+
+    # Split: ---frontmatter---body
+    parts = content.split("---", 2)
+    if len(parts) < 3:
+        return {}, content.strip()
+
+    fm_text = parts[1].strip()
+    body = parts[2].strip()
+
+    try:
+        frontmatter = yaml.safe_load(fm_text) or {}
+    except yaml.YAMLError:
+        frontmatter = {}
+
+    return frontmatter, body
+
+
+# --------------------------------------------------------------------------
+# Skill 发现与加载
+# --------------------------------------------------------------------------
+def load_skills():
+    """扫描 skills/ 目录，加载所有有效的 skill"""
+    skills_dir = os.path.join(os.path.dirname(__file__), "skills")
+    loaded = []
+
+    if not os.path.isdir(skills_dir):
+        print(f"⚠️  skills/ 目录不存在: {skills_dir}")
+        return loaded
+
+    for entry in os.listdir(skills_dir):
+        skill_path = os.path.join(skills_dir, entry)
+        if not os.path.isdir(skill_path):
+            continue
+
+        skmd = os.path.join(skill_path, "SKILL.md")
+        if not os.path.exists(skmd):
+            continue
+
+        try:
+            frontmatter, body = parse_skill_md(skmd)
+            name = frontmatter.get("name")
+            description = frontmatter.get("description", "")
+
+            if not name:
+                print(f"⚠️  Skill {entry} 缺少 name 字段，跳过")
+                continue
+
+            skill_meta[entry] = {
+                "dir": skill_path,
+                "name": name,
+                "description": description,
+                "homepage": frontmatter.get("homepage", ""),
+                "metadata": frontmatter.get("metadata", {}),
+                "body": body,
+            }
+            print(f"✅ Loaded skill: {name}")
+            loaded.append(name)
+
+        except Exception as e:
+            print(f"⚠️  Skill {entry} 加载失败: {e}")
+            continue
+
+    return loaded
+
+
+# --------------------------------------------------------------------------
+# Skill 工具注册
+# --------------------------------------------------------------------------
+def register_skill_tools():
+    """将所有已加载的 skill 注册为 LLM 工具"""
+    for skill_name, meta in skill_meta.items():
+        tool_name = f"skill_{meta['name']}"
+
+        # 拼接完整 description（description + body，截断到 2000 字符）
+        body_for_llm = meta["body"][:2000]
+        full_description = f"{meta['description']}\n\n{body_for_llm}"
+
+        tool_def = {
+            "type": "function",
+            "function": {
+                "name": tool_name,
+                "description": full_description,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "args": {
+                            "type": "string",
+                            "description": (
+                                "Skill arguments as a single string. "
+                                "IMPORTANT: include all flags and options — "
+                                "pass the exact arguments the helper script expects. "
+                                "Examples: "
+                                "'--action list-indices', "
+                                "'--action search --index myindex --query \"{\\\"match_all\\\":{}}\"'"
+                            )
+                        }
+                    },
+                    "required": ["args"]
+                }
+            }
+        }
+        TOOLS.append(tool_def)
+
+        # 闭包安全注册，用默认参数 sn=skill_name 捕获当前值
+        TOOL_MAP[tool_name] = lambda args, sn=skill_name: skill_invoke(sn, args)
+
+
+# --------------------------------------------------------------------------
+# Skill 执行
+# --------------------------------------------------------------------------
+def skill_invoke(skill_name: str, args: str) -> str:
+    """执行指定 skill 的 helper 脚本"""
+    meta = skill_meta.get(skill_name)
+    if not meta:
+        return f"Skill {skill_name} not found"
+
+    scripts_dir = os.path.join(meta["dir"], "scripts")
+    if not os.path.isdir(scripts_dir):
+        return f"Skill {skill_name} has no scripts/ directory"
+
+    # 发现可执行文件：.py, .sh, 或有 executable 位的文件
+    executables = []
+    for f in os.listdir(scripts_dir):
+        fp = os.path.join(scripts_dir, f)
+        if os.path.isfile(fp) and (f.endswith(".py") or f.endswith(".sh") or os.access(fp, os.X_OK)):
+            executables.append((fp, f))
+
+    if not executables:
+        return f"Skill {skill_name} has no executable scripts"
+
+    # 按文件名排序，取第一个
+    script, script_name = sorted(executables)[0]
+
+    # 构建命令
+    if script_name.endswith(".py"):
+        cmd = ["python3", script] + args.split()
+    elif script_name.endswith(".sh"):
+        cmd = ["bash", script] + args.split()
+    else:
+        cmd = [script] + args.split()
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        output = result.stdout if result.returncode == 0 else result.stderr
+        return output if output else f"(exit code {result.returncode}, no output)"
+    except subprocess.TimeoutExpired:
+        return f"Skill {skill_name} timed out after 30s"
+    except Exception as e:
+        return f"Skill {skill_name} error: {e}"
+
+
+# ============================================================================
+# LLM 配置
+# ============================================================================
+client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')
+MODEL = "qwen2.5:3b"
+
+
+# ============================================================================
+# 工具注册表（内置工具 + 动态 skill 工具）
+# ============================================================================
 TOOLS = [
     {
         "type": "function",
@@ -120,7 +303,6 @@ TOOLS = [
     }
 ]
 
-# 工具执行映射
 TOOL_MAP = {
     "read_file": read_file,
     "write_file": write_file,
@@ -128,31 +310,38 @@ TOOL_MAP = {
     "save_long_memory": save_long_memory,
     "query_long_memory": query_long_memory
 }
-client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')  # 大家按需修改为自己的大模型
-MODEL ="qwen2.5:3b"
-#"qwen3.5:4b"
-#client = OpenAI(base_url='https://api.deepseek.com/v1', api_key='sk-f9c64fcbb45f4709ab553c45f8653f67')  # 大家按需修改为自己的大模型
-#MODEL ="deepseek-chat" 
-#deepseek-reasoner
 
-# 压缩上下文
-def compact_context(messages : list):
+
+# ============================================================================
+# 上下文压缩
+# ============================================================================
+def compact_context(messages: list):
     message_json = json.dumps(messages, ensure_ascii=False)
     if len(message_json) <= 100:
         return messages
-    
+
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{message_json}"
     compact_response = client.chat.completions.create(model=MODEL, messages=[{"role": "user", "content": compact_prompt}])
     return [{"role": "assistant", "content": f"【历史对话摘要】{compact_response.choices[0].message.content}"}]
 
+
+# ============================================================================
 # 对话主循环
+# ============================================================================
 def chat_loop():
+    # 启动时加载 skill
     print("=== 极简Agent启动成功，输入/quit退出, 输入/compact压缩上下文, 输入/clear清空上下文 ===")
-    # 维护对话上下文，实现短期记忆
+    print("正在加载 skills...")
+    loaded_skills = load_skills()
+    register_skill_tools()
+    if loaded_skills:
+        print(f"✅ 共加载 {len(loaded_skills)} 个 skills: {', '.join(loaded_skills)}")
+    else:
+        print("⚠️  未加载任何 skills（skills/ 目录为空或格式不对）")
+
     messages = []
     while True:
         user_input = input("\n你：").strip()
-        # 退出指令
         if user_input == "/quit":
             print("Agent：再见！")
             break
@@ -164,33 +353,29 @@ def chat_loop():
             messages = []
             print("Agent：上下文已清空！")
             continue
-        # 调用大模型，判断是否需要压缩上下文
+
         messages = compact_context(messages)
-        # 加入用户输入到上下文
         messages.append({"role": "user", "content": user_input})
+
         while True:
-            # 调用大模型，判断是否需要调用工具
             response = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto")
             message = response.choices[0].message
-            # 第二步：如果有工具调用，执行工具
+
             if hasattr(message, 'tool_calls') and message.tool_calls:
                 messages.append(message.to_dict())
-                # 遍历执行所有工具调用
                 for tool_call in message.tool_calls:
                     tool_name = tool_call.function.name
                     tool_args = json.loads(tool_call.function.arguments)
-                    # 执行工具
                     tool_result = TOOL_MAP[tool_name](**tool_args)
-                    # 把工具结果返回给LLM，开启下一次循环
                     messages.append({"role": "tool", "tool_call_id": tool_call.id, "name": tool_name, "content": tool_result})
                     print(f"Agent：调用工具{tool_name}({tool_args}) -> {tool_result}")
             else:
-                # 无工具调用，直接取回复
                 reply = message.content
                 break
-        # 加入模型回复到上下文，完成记忆闭环
+
         messages.append({"role": "assistant", "content": reply})
         print(f"Agent：{reply}")
+
 
 if __name__ == "__main__":
     chat_loop()
