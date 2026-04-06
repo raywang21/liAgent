@@ -6,7 +6,8 @@ import numpy as np
 # 长期记忆向量库
 LONG_MEMORY_DB = "long_memory_db.json"
 # 向量化模型（轻量级，CPU可跑）
-embedding_model = SentenceTransformer('all-MiniLM-L6-v2', device='cuda')
+# embedding_model = SentenceTransformer('all-MiniLM-L6-v2', device='cuda')
+embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
 
 # 加载记忆库
 def load_memory_db():
@@ -97,7 +98,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "save_long_memory",
-            "description": "当用户提到重要偏好、习惯、规则、秘密等需要长期记住的内容时，自动保存",
+            "description": "当用户提到需要记忆什么东西时，保存下来",
             "parameters": {
                 "type": "object",
                 "properties": {"content": {"type": "string", "description": "要记住的内容"}},
@@ -109,7 +110,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "query_long_memory",
-            "description": "当回答用户问题需要历史偏好、习惯、规则时，先检索记忆",
+            "description": "当用户提到要回忆什么东西时，检索记忆",
             "parameters": {
                 "type": "object",
                 "properties": {"query": {"type": "string", "description": "检索关键词"}},
