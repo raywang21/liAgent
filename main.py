@@ -92,6 +92,7 @@ def shell_exec(command: str) -> str:
 
 # 全局 skill 注册表
 skill_meta: dict = {}
+_skills_registered = False  # 防止重复注册
 
 
 # --------------------------------------------------------------------------
@@ -170,9 +171,18 @@ def load_skills():
 # Skill 工具注册
 # --------------------------------------------------------------------------
 def register_skill_tools():
-    """将所有已加载的 skill 注册为 LLM 工具"""
+    """将所有已加载的 skill 注册为 LLM 工具（幂等：重复调用无副作用）"""
+    global _skills_registered
+    if _skills_registered:
+        return  # 已注册过，直接跳过
+
+    # 预防性去重：跳过已存在的 tool name
+    existing_names = {t["function"]["name"] for t in TOOLS}
+
     for skill_name, meta in skill_meta.items():
         tool_name = f"skill_{meta['name']}"
+        if tool_name in existing_names:
+            continue  # 跳过已注册的工具
 
         # 拼接完整 description（description + body，截断到 2000 字符）
         body_for_llm = meta["body"][:2000]
@@ -221,6 +231,8 @@ def register_skill_tools():
         #   skill_opensearch(args="--action list-indices")  ← 标准方式
         #   skill_opensearch(action="list-indices")         ← LLM 自由发挥方式
         TOOL_MAP[tool_name] = lambda args=None, sn=skill_name, **kwargs: skill_invoke(sn, args, kwargs)
+
+    _skills_registered = True
 
 
 # --------------------------------------------------------------------------
