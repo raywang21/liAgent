@@ -1,0 +1,11 @@
+{
+  "size": 0,
+  "aggs": {
+    "top_ips": {
+      "terms": {
+        "field": "clientip",
+        "size": 20
+      }
+    }
+  }
+}
