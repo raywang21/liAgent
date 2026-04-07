@@ -192,4 +192,28 @@ def cmd_loadcontext(filepath: str) -> list:
 
 ---
 
+---
+
+## 八、自动上下文压缩机制
+
+`compact_context` 在以下时机自动触发：
+
+| 场景 | 是否触发 | 说明 |
+|------|---------|------|
+| `chat_loop` 交互模式 | ✅ 每次发消息前 | 仅当 history > 100 chars 时真正压缩 |
+| `-p` 单次模式 | ❌ 不压缩 | 无累积，不必要 |
+| 手动 `/compact` | ✅ 用户主动 | 强制压缩 |
+
+**触发条件**：history（排除 system 消息）序列化后 `> 100` 字符时，才调用 LLM 生成摘要；不超过则直接原样返回，零成本。
+
+```python
+history_json = json.dumps(history, ensure_ascii=False)
+if len(history_json) <= 100:
+    return system_msgs + history  # 不足100字，直接返回，不调用 LLM
+```
+
+**system 消息永不被压缩**：`compact_context` 分离 system_msgs 和 history，只压缩后者，system 消息始终保持在 messages 首位。
+
+---
+
 *文档生成时间：2026-04-07*

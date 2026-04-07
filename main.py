@@ -18,7 +18,10 @@ if os.path.exists(_env_file):
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, val = line.split("=", 1)
-            os.environ[key.strip()] = val.strip()
+            key = key.strip()
+            # 去掉值中的 inline 注释（# 后面的内容）
+            val = val.strip().split("#")[0].strip()
+            os.environ[key] = val
 
 # --------------------------------------------------------------------------
 # 加载 SOUL.md（人设规则）
@@ -348,17 +351,120 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 
 
 # ============================================================================
-# LLM 配置
+# LLM 配置（统一格式，OpenAI / Anthropic 通用）
 # ============================================================================
-#client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')
-#MODEL = "qwen2.5:3b"
-client = OpenAI(
-    base_url=os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1"),
-    api_key=os.environ.get("LLM_API_KEY", ""),
-)
-MODEL = os.environ.get("LLM_MODEL", "deepseek-chat")
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai")  # openai | anthropic
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1")
+LLM_API_KEY  = os.environ.get("LLM_API_KEY", "")
+LLM_MODEL    = os.environ.get("LLM_MODEL", "deepseek-chat")
 LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
-LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "30"))
+LLM_TIMEOUT  = int(os.environ.get("LLM_TIMEOUT", "30"))
+
+if LLM_PROVIDER == "anthropic":
+    import anthropic
+    client = anthropic.Anthropic(
+        api_key=LLM_API_KEY,
+        base_url=LLM_BASE_URL if LLM_BASE_URL else None,
+    )
+else:
+    client = OpenAI(
+        base_url=LLM_BASE_URL,
+        api_key=LLM_API_KEY,
+    )
+
+# ============================================================================
+# LLM 统一调用接口（OpenAI / Anthropic 双格式支持）
+# ============================================================================
+
+def convert_tools_to_anthropic(tools: list) -> list:
+    """将 OpenAI 格式工具列表转换为 Anthropic 格式"""
+    result = []
+    for t in tools:
+        fn = t.get("function", {})
+        params = fn.get("parameters", {})
+        result.append({
+            "name": fn["name"],
+            "description": fn.get("description", ""),
+            "input_schema": {
+                "type": "object",
+                "properties": params.get("properties", {}),
+                "required": params.get("required", [])
+            }
+        })
+    return result
+
+
+def parse_anthropic_tool_calls(response) -> tuple[list, str]:
+    """解析 Anthropic 响应中的工具调用
+    返回: (tool_calls_list, text_content)
+    tool_calls_list 元素: {"name": str, "arguments": dict, "id": str}
+    """
+    tool_calls = []
+    text_parts = []
+    stop_reason = getattr(response, "stop_reason", None)
+
+    for block in response.content:
+        if block.type == "text":
+            text_parts.append(block.text)
+        elif block.type == "tool_use":
+            tool_calls.append({
+                "name": block.name,
+                "arguments": block.input,
+                "id": block.id,
+            })
+    return tool_calls, "\n".join(text_parts), stop_reason
+
+
+def llm_chat(messages: list, tools: list = None, temperature: float = None) -> dict:
+    """统一对话接口，屏蔽 OpenAI / Anthropic 格式差异
+    返回: {"content": str|None, "tool_calls": list|None, "raw": response}
+    """
+    eff_temp = temperature if temperature is not None else LLM_TEMPERATURE
+
+    if LLM_PROVIDER == "anthropic":
+        system_msg = next((m for m in messages if m["role"] == "system"), None)
+        history = [m for m in messages if m["role"] != "system"]
+        anthropic_tools = convert_tools_to_anthropic(tools) if tools else None
+
+        response = client.messages.create(
+            model=LLM_MODEL,
+            system=system_msg["content"] if system_msg else "",
+            messages=history,
+            tools=anthropic_tools,
+            temperature=eff_temp,
+            max_tokens=4096,
+            timeout=LLM_TIMEOUT,
+        )
+        tool_calls, text_parts, stop_reason = parse_anthropic_tool_calls(response)
+        # 分离 text 和 tool_use blocks
+        text_block = [{"type": "text", "text": t} for t in text_parts if t]
+        tool_blocks = [{"type": "tool_use", "id": tc["id"], "name": tc["name"], "input": tc["arguments"]} for tc in tool_calls]
+        assistant_content = tool_blocks + text_block  # tool_use 放前面，text 放后面（Anthropic 惯例）
+        return {
+            "content": "\n".join(text_parts) if text_parts else None,
+            "tool_calls": tool_calls if tool_calls else None,
+            "stop_reason": stop_reason,
+            "raw": response,
+            "assistant_content": assistant_content,  # 用于直接拼入 messages 历史
+        }
+    else:
+        params = {
+            "model": LLM_MODEL,
+            "messages": messages,
+            "temperature": eff_temp,
+            "timeout": LLM_TIMEOUT,
+        }
+        if tools:
+            params["tools"] = tools
+            params["tool_choice"] = "auto"
+        response = client.chat.completions.create(**params)
+        msg = response.choices[0].message
+        return {
+            "content": msg.content,
+            "tool_calls": msg.tool_calls if hasattr(msg, "tool_calls") and msg.tool_calls else None,
+            "raw": msg,
+        }
+
 
 # ============================================================================
 # 工具注册表（内置工具 + 动态 skill 工具）
@@ -450,11 +556,8 @@ def compact_context(messages: list):
         return system_msgs + history  # 无需压缩
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
-    compact_response = client.chat.completions.create(
-        model=MODEL, messages=[{"role": "user", "content": compact_prompt}],
-        temperature=LLM_TEMPERATURE
-    )
-    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{compact_response.choices[0].message.content}"}]
+    compact_response = llm_chat([{"role": "user", "content": compact_prompt}])
+    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{compact_response['content']}"}]
     return system_msgs + compressed
 
 
@@ -573,19 +676,41 @@ def chat_loop():
         messages.append({"role": "user", "content": user_input})
 
         while True:
-            response = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", temperature=LLM_TEMPERATURE)
-            message = response.choices[0].message
+            result = llm_chat(messages, tools=TOOLS)
+            message = result["raw"]
+            tool_calls = result["tool_calls"]
 
-            if hasattr(message, 'tool_calls') and message.tool_calls:
-                messages.append(message.to_dict())
-                for tool_call in message.tool_calls:
-                    tool_name = tool_call.function.name
-                    tool_args = json.loads(tool_call.function.arguments)
+            if tool_calls:
+                if LLM_PROVIDER == "anthropic":
+                    messages.append({"role": "assistant", "content": result.get("assistant_content") or [{"type": "text", "text": result["content"] or ""}]})
+                else:
+                    messages.append(result["raw"].to_dict())
+
+                for tc in tool_calls:
+                    if LLM_PROVIDER == "anthropic":
+                        tool_name = tc["name"]
+                        tool_args = tc["arguments"]
+                        tool_id = tc["id"]
+                    else:
+                        tool_name = tc.function.name
+                        tool_args = json.loads(tc.function.arguments)
+                        tool_id = tc.id
                     tool_result = TOOL_MAP[tool_name](**tool_args)
-                    messages.append({"role": "tool", "tool_call_id": tool_call.id, "name": tool_name, "content": tool_result})
+
+                    if LLM_PROVIDER == "anthropic":
+                        messages.append({
+                            "role": "user",
+                            "content": [{
+                                "type": "tool_result",
+                                "tool_use_id": tool_id,
+                                "content": tool_result
+                            }]
+                        })
+                    else:
+                        messages.append({"role": "tool", "tool_call_id": tool_id, "name": tool_name, "content": tool_result})
                     print(f"Agent：调用工具{tool_name}({tool_args}) -> {tool_result}")
             else:
-                reply = message.content
+                reply = result["content"]
                 break
 
         messages.append({"role": "assistant", "content": reply})
@@ -618,7 +743,7 @@ if __name__ == "__main__":
 
     if args.info:
         print(f"=== liAgent 信息 ===")
-        print(f"Model: {MODEL}  (temperature={LLM_TEMPERATURE})")
+        print(f"Model: {LLM_MODEL}  (temperature={LLM_TEMPERATURE})")
         print(f"LLM Timeout: {LLM_TIMEOUT}s")
         print(f"Skills: {loaded_skills}")
         print(f"Tools: {len(TOOLS)} 个（{len(TOOLS) - len(loaded_skills)} 个内置 + {len(loaded_skills)} 个 skill）")
@@ -664,33 +789,41 @@ if __name__ == "__main__":
             messages.append(sys_msg)
         messages.append({"role": "user", "content": args.prompt})
         try:
-            # 第一轮：让 LLM 决定是否调用工具
-            response = client.chat.completions.create(
-                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto",
-                temperature=eff_temp, timeout=LLM_TIMEOUT
-            )
-            msg = response.choices[0].message
+            # 循环调用 LLM，直到 LLM 不再发工具调用
+            while True:
+                result = llm_chat(messages, tools=TOOLS, temperature=eff_temp)
 
-            if not (hasattr(msg, "tool_calls") and msg.tool_calls):
-                print(f"[reply] {msg.content}")
-                exit(0)
+                if not result["tool_calls"]:
+                    print(f"[reply] {result['content']}")
+                    break
 
-            # 有工具调用：执行工具 + 继续对话直到 LLM 给出最终回复
-            messages.append(msg.to_dict())
-            for tc in msg.tool_calls:
-                print(f"[tool] {tc.function.name}: {tc.function.arguments}")
-                tool_args = json.loads(tc.function.arguments)
-                tool_result = TOOL_MAP[tc.function.name](**tool_args)
-                messages.append({"role": "tool", "tool_call_id": tc.id, "name": tc.function.name, "content": tool_result})
-                print(f"[tool result] {tool_result[:200]}")
+                # 追加 assistant 消息（带 tool_use blocks）
+                if LLM_PROVIDER == "anthropic":
+                    assistant_content = result.get("assistant_content") or \
+                        ([{"type": "text", "text": result["content"]}] if result["content"] else [{"type": "text", "text": ""}])
+                    messages.append({"role": "assistant", "content": assistant_content})
+                else:
+                    messages.append(result["raw"].to_dict())
 
-            # 第二轮：把工具结果发回 LLM，获取最终回复
-            response = client.chat.completions.create(
-                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto",
-                temperature=eff_temp, timeout=LLM_TIMEOUT
-            )
-            msg = response.choices[0].message
-            print(f"[reply] {msg.content}")
+                # 追加一条 user 消息，包含所有 tool_result（Anthropic 要求所有结果合并到一条消息）
+                tool_results = []
+                for tc in result["tool_calls"]:
+                    if LLM_PROVIDER == "anthropic":
+                        t_name, t_args, t_id = tc["name"], tc["arguments"], tc["id"]
+                    else:
+                        t_name = tc.function.name
+                        t_args = json.loads(tc.function.arguments)
+                        t_id = tc.id
+                    print(f"[tool] {t_name}: {t_args}")
+                    t_result = TOOL_MAP[t_name](**t_args)
+                    print(f"[tool result] {t_result[:200]}")
+                    if LLM_PROVIDER == "anthropic":
+                        tool_results.append({"type": "tool_result", "tool_use_id": t_id, "content": t_result})
+                    else:
+                        messages.append({"role": "tool", "tool_call_id": t_id, "name": t_name, "content": t_result})
+
+                if LLM_PROVIDER == "anthropic":
+                    messages.append({"role": "user", "content": tool_results})
         except Exception as e:
             print(f"❌ LLM 调用失败: {e}")
         exit(0)
