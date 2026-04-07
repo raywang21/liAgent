@@ -459,6 +459,64 @@ def compact_context(messages: list):
 
 
 # ============================================================================
+# 上下文管理命令
+# ============================================================================
+
+def cmd_context(messages: list):
+    """打印当前 messages 摘要，不修改状态"""
+    if not messages:
+        print("上下文为空，当前无消息。")
+        return
+    total_chars = len(json.dumps(messages, ensure_ascii=False))
+    counts = {"system": 0, "user": 0, "assistant": 0, "tool": 0}
+    for m in messages:
+        counts[m.get("role", "unknown")] = counts.get(m.get("role"), 0) + 1
+    print(f"=== 当前上下文摘要 ===")
+    print(f"消息数：{len(messages)} 条（{counts['user']} user, {counts['assistant']} assistant, {counts['system']} system, {counts['tool']} tool）")
+    print(f"总字符数：{total_chars} chars\n")
+    for i, m in enumerate(messages):
+        role = m.get("role", "?")
+        content = m.get("content", "")
+        preview = content[:80].replace("\n", " ") + ("..." if len(content) > 80 else "")
+        print(f"  [{i}] {role}: \"{preview}\"")
+
+
+def cmd_savecontext(messages: list, filepath: str = None) -> str:
+    """保存 messages 到 JSON 文件，返回实际保存路径"""
+    import time
+    if not filepath:
+        filepath = f"context_{time.strftime('%Y%m%d_%H%M%S')}.json"
+    payload = {
+        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "description": "手动保存的对话上下文",
+        "messages": messages
+    }
+    try:
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        total_chars = len(json.dumps(payload, ensure_ascii=False))
+        print(f"✅ 已保存 {len(messages)} 条消息到 {filepath}（{total_chars} chars）")
+        return filepath
+    except Exception as e:
+        print(f"❌ 保存失败：{e}")
+        return ""
+
+
+def cmd_loadcontext(filepath: str) -> list:
+    """从 JSON 文件加载 messages，按原样加载，不做任何自动补充"""
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        messages = payload.get("messages", [])
+    except Exception as e:
+        print(f"❌ 加载失败：{e}")
+        return None  # None 表示失败，chat_loop 不修改 messages
+
+    print(f"✅ 已加载 {len(messages)} 条消息（覆盖当前上下文）")
+    return messages
+
+
+# ============================================================================
 # 对话主循环
 # ============================================================================
 def chat_loop():
@@ -491,6 +549,24 @@ def chat_loop():
             if sys_msg:
                 messages.append(sys_msg)
             print("Agent：上下文已清空！")
+            continue
+
+        # ---- 上下文管理命令 ----
+        if user_input.startswith("/context"):
+            cmd_context(messages)
+            continue
+        if user_input.startswith("/savecontext"):
+            filepath = user_input.split(" ", 1)[1].strip() if " " in user_input else None
+            cmd_savecontext(messages, filepath)
+            continue
+        if user_input.startswith("/loadcontext"):
+            if " " not in user_input:
+                print("❌ 请指定文件路径：/loadcontext <filepath>")
+                continue
+            filepath = user_input.split(" ", 1)[1].strip()
+            loaded = cmd_loadcontext(filepath)
+            if loaded is not None:
+                messages = loaded
             continue
 
         messages = compact_context(messages)
