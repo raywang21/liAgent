@@ -577,10 +577,26 @@ def cmd_context(messages: list):
     print(f"=== 当前上下文摘要 ===")
     print(f"消息数：{len(messages)} 条（{counts['user']} user, {counts['assistant']} assistant, {counts['system']} system, {counts['tool']} tool）")
     print(f"总字符数：{total_chars} chars\n")
+    def _get_preview(content):
+        """从 content 中提取预览字符串，支持 str 或 list（Anthropic content blocks）"""
+        if isinstance(content, list):
+            # Anthropic content blocks：提取 text 和 tool_use
+            parts = []
+            for b in content:
+                if isinstance(b, dict):
+                    if b.get("type") == "text":
+                        parts.append(b.get("text", ""))
+                    elif b.get("type") == "tool_use":
+                        parts.append(f"[tool_use:{b.get('name','')}]")
+            raw = " ".join(parts)
+        else:
+            raw = str(content) if content else ""
+        return raw[:80].replace("\n", " ") + ("..." if len(raw) > 80 else "")
+
     for i, m in enumerate(messages):
         role = m.get("role", "?")
         content = m.get("content", "")
-        preview = content[:80].replace("\n", " ") + ("..." if len(content) > 80 else "")
+        preview = _get_preview(content)
         print(f"  [{i}] {role}: \"{preview}\"")
 
 
