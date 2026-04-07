@@ -20,6 +20,21 @@ if os.path.exists(_env_file):
             key, val = line.split("=", 1)
             os.environ[key.strip()] = val.strip()
 
+# --------------------------------------------------------------------------
+# 加载 SOUL.md（人设规则）
+# --------------------------------------------------------------------------
+_SOUL_FILE = os.path.join(os.path.dirname(__file__), "SOUL.md")
+SOUL_CONTENT = ""
+if os.path.exists(_SOUL_FILE):
+    with open(_SOUL_FILE, "r", encoding="utf-8") as f:
+        SOUL_CONTENT = f.read().strip()
+    if SOUL_CONTENT:
+        print(f"[info] SOUL.md loaded ({len(SOUL_CONTENT)} chars)")
+    else:
+        print("[warn] SOUL.md is empty, skipping")
+else:
+    print("[warn] SOUL.md not found, running without permanent rules")
+
 # ============================================================================
 # 长期记忆向量库
 # ============================================================================
@@ -404,14 +419,29 @@ TOOL_MAP = {
 # ============================================================================
 # 上下文压缩
 # ============================================================================
-def compact_context(messages: list):
-    message_json = json.dumps(messages, ensure_ascii=False)
-    if len(message_json) <= 100:
-        return messages
+def make_system_message() -> dict:
+    """返回 SOUL.md 对应的 system 消息，始终保持在 messages 首位"""
+    if SOUL_CONTENT:
+        return {"role": "system", "content": SOUL_CONTENT}
+    return None
 
-    compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{message_json}"
-    compact_response = client.chat.completions.create(model=MODEL, messages=[{"role": "user", "content": compact_prompt}], temperature=LLM_TEMPERATURE)
-    return [{"role": "assistant", "content": f"【历史对话摘要】{compact_response.choices[0].message.content}"}]
+
+def compact_context(messages: list):
+    """上下文压缩：system 消息永远保留，只压缩对话历史"""
+    system_msgs = [m for m in messages if m.get("role") == "system"]
+    history = [m for m in messages if m.get("role") != "system"]
+
+    history_json = json.dumps(history, ensure_ascii=False)
+    if len(history_json) <= 100:
+        return system_msgs + history  # 无需压缩
+
+    compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
+    compact_response = client.chat.completions.create(
+        model=MODEL, messages=[{"role": "user", "content": compact_prompt}],
+        temperature=LLM_TEMPERATURE
+    )
+    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{compact_response.choices[0].message.content}"}]
+    return system_msgs + compressed
 
 
 # ============================================================================
@@ -429,6 +459,10 @@ def chat_loop():
         print("⚠️  未加载任何 skills（skills/ 目录为空或格式不对）")
 
     messages = []
+    sys_msg = make_system_message()
+    if sys_msg:
+        messages.append(sys_msg)
+
     while True:
         user_input = input("\n你：").strip()
         if user_input == "/quit":
@@ -440,6 +474,8 @@ def chat_loop():
             continue
         if user_input == "/clear":
             messages = []
+            if sys_msg:
+                messages.append(sys_msg)
             print("Agent：上下文已清空！")
             continue
 
@@ -525,7 +561,11 @@ if __name__ == "__main__":
     if args.prompt:
         eff_temp = args.temperature if args.temperature is not None else LLM_TEMPERATURE
         print(f"[prompt] {args.prompt}  (temperature={eff_temp})")
-        messages = [{"role": "user", "content": args.prompt}]
+        messages = []
+        sys_msg = make_system_message()
+        if sys_msg:
+            messages.append(sys_msg)
+        messages.append({"role": "user", "content": args.prompt})
         try:
             # 第一轮：让 LLM 决定是否调用工具
             response = client.chat.completions.create(
