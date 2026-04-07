@@ -1,172 +1,172 @@
-# liAgent 自主循环执行方案
+# 自主循环机制设计文档
 
-## 需求背景
+## 一、问题背景
 
-让 liAgent 能够自动执行 PRD 中的用户故事，无需人工干预依次完成：
-1. 阅读 `prd.json` 和 `progress.txt`
-2. 选择优先级最高且 `passes: false` 的用户故事
-3. 实现该故事
-4. 运行质量检查（typecheck、lint、test）
-5. Git 提交（格式：`feat: [Story ID] - [Story Title]`）
-6. 更新 `prd.json`（`passes` → `true`）和 `progress.txt`
-7. 重复直到所有故事完成
+传统 Agent 在工具调用结束后，直接将结果返回给用户。但在复杂多步任务中，一次工具调用可能不足以完成任务——模型需要判断"任务真的完成了吗？"，并在未完成时继续执行更多步骤。
 
----
+## 二、方案对比
 
-## 方案对比
-
-### 方案 1：单次 Prompt 驱动（不推荐）
-
-通过 `--prompt` 传入完整工作指令，依赖 LLM 自觉重复步骤 3-8。
-
-**致命问题**：LLM 不会「保证输出某个标记再停」，可能在任意步骤中止，无法恢复。
-
-| 关键缺陷 | 说明 |
-|---------|------|
-| 标记协议不可靠 | `[[NEXT_STORY]]` 只是 prompt 指令，LLM 可能直接给出普通回复然后结束 |
-| 单轮执行不完整 | LLM 可能只描述「会做什么」而不真正调用工具 |
-| 无错误恢复 | 一旦中止，流程断掉，无法从断点继续 |
-
-**结论**：适合快速验证，不适合生产环境。
-
----
-
-### 方案 1b：Prompt 埋标记 + 检测循环（改进版）
-
-虽然标记协议本质上不可靠，但可以通过**更精确的 prompt 设计**提高成功率。
-
-#### 标记协议设计
-
-在 prompt 中明确要求 LLM 在特定时机输出特定标记：
-
-```
-## 你的任务
-
-按以下步骤工作，完成后进入下一步：
-
-STEP 1: 阅读 prd.json，了解所有用户故事
-STEP 2: 选择优先级最高且 passes=false 的故事
-STEP 3: 实现该故事（调用 read_file、write_file、shell_exec 等工具）
-STEP 4: 运行质量检查（调用 shell_exec 执行 lint/typecheck/test）
-STEP 5: Git 提交（调用 shell_exec 执行 git add / git commit）
-STEP 6: 更新 prd.json（将对应故事的 passes 改为 true）和 progress.txt
-
-## 停止规则（非常重要，必须严格遵守）
-
-完成 STEP 6 后，不要输出任何解释性文字，直接输出以下两个标记之一：
-
-- 如果 prd.json 中还有 passes=false 的故事 → 输出 exactly：`[[NEXT_STORY]]`
-- 如果所有故事都已完成（passes=true）→ 输出 exactly：`[[ALL_DONE]]`
-
-不要输出其他任何内容。格式错误将导致流程中断。
-```
-
-#### 调用层检测逻辑
+### 方案 A：限制最大循环次数
 
 ```python
-reply = llm_call(prompt)
-
-if "[[NEXT_STORY]]" in reply:
-    # 去除标记，保留其他可能有用的文字
-    actual_reply = reply.replace("[[NEXT_STORY]]", "").strip()
-    # 继续下一轮
-    continue
-elif "[[ALL_DONE]]" in reply:
-    actual_reply = reply.replace("[[ALL_DONE]]", "").strip()
-    print("全部完成")
-    break
-else:
-    # 没有检测到标记，按失败处理（重试或跳过）
-    print(f"未检测到终止标记，当作未完成处理：{reply[:100]}")
-    handle_failure()
+for i in range(MAX_ITERATIONS):
+    result = llm_chat(messages, tools=TOOLS)
+    if not result["tool_calls"]:
+        print(reply)
+        break
+    execute_tools()
 ```
 
-#### 标记协议的成功率提升技巧
+**问题**：轮数设置不合理时，可能过早截断或浪费不必要的调用。
 
-| 技巧 | 说明 |
-|------|------|
-| **明确「不要解释」** | `[[NEXT_STORY]]` 前后禁止输出任何其他文字，LLM 更倾向于直接输出标记 |
-| **给出格式示例** | 展示正确格式：`例子：[[NEXT_STORY]]` |
-| **解释标记含义** | 告知 LLM 这个标记是用来驱动程序继续的，不是普通对话 |
-| **设置「无标记 = 失败」预期** | Python 层检测不到标记就重试，降低单次失败的损失 |
-| **限制回复长度** | prompt 里加 `你的回复应该很短，只包含必要的工具调用结果和标记` |
-
-#### 残存风险
-
-即使做了以上设计，LLM 仍可能在**任意步骤**突然给出一个「总结性回复」然后停止，而不是输出 `[[NEXT_STORY]]`。这是由 LLM 的本质决定的——它不是程序，不会严格遵守任何确定性协议。
-
-因此标记协议**只能提高成功率，不能保证可靠性**。生产环境仍推荐方案 3。
-
----
-
-### 方案 2：工具循环（改善方案）
-
-给 liAgent 添加 `continue_agent` 工具：
-
-```python
-def continue_agent(args=None) -> str:
-    """再次调用 LLM 继续执行"""
-    return "AGENT_CONTINUE"
-```
-
-LLM 每次回复完毕调用此工具，程序重新发起一轮对话。
-
-**问题**：仍依赖 LLM 自觉决定「什么时候继续」，不可控。
-
----
-
-### 方案 3：Orchestrator 控制循环（推荐）
-
-由 Python 层控制循环逻辑，LLM 只负责「决策」和「实现」。
-
-**核心原则**：Python 检查状态，不信 LLM 的口头描述。
+### 方案 B：超过 N 次工具调用才启用 is_task_done
 
 ```python
 while True:
-    story = select_next_story()  # Python 读 prd.json
-    if not story:
-        break  # 全部完成
-
-    # 通知 LLM 执行
-    llm_call(f"实现 story {story['id']}: {story['title']}")
-
-    # Python 检查：passes 变 true 了吗？
-    prd = json.load(open("prd.json"))
-    done = any(s["id"] == story["id"] and s.get("passes") for s in prd["user_stories"])
-
-    if not done:
-        # 没完成，继续重试同一 story
-        continue
+    result = llm_chat(messages, tools=TOOLS)
+    if not result["tool_calls"]:
+        tool_call_count += 1
+        if tool_call_count > N:
+            done = is_task_done(...)
+        ...
 ```
 
-**优势**：
+**问题**：任务复杂度不完全由步数决定，有时一步工具调用返回结果不完整也需要继续。
 
-| 特性 | 说明 |
-|------|------|
-| 确定性控制 | 循环由 Python 驱动，不依赖 LLM 自觉 |
-| 容错性强 | LLM 中途停止？Python 检查状态后重试 |
-| 幂等安全 | 同一 story 可以多次调用，直到 passes 更新成功 |
-| 状态驱动 | 以 prd.json 的实际状态为准，而非 LLM 的口头总结 |
+### 方案 C（采用）：混合策略
+
+```python
+while True:
+    result = llm_chat(messages, tools=TOOLS)
+    if not result["tool_calls"]:
+        # 方案C逻辑：
+        # 1. 工具调用少（<=2）且有内容 → 直接结束
+        # 2. 超过2次工具调用 → is_task_done 判断
+        # 3. 硬上限 MAX_ITERATIONS = 10 防止死循环
+```
+
+| 条件 | 行为 | 额外 LLM 调用 |
+|------|------|-------------|
+| `total_tool_calls == 0` | 直接结束 | 0 |
+| `total_tool_calls <= 2` 且有回复内容 | 直接结束 | 0 |
+| `total_tool_calls > 2` | 调用 is_task_done 判断 | 1 |
+| `total_tool_calls >= MAX_ITERATIONS` | 强制结束 | 0 |
+
+## 三、is_task_done 工具设计
+
+### 3.1 工具定义
+
+```python
+def is_task_done(task: str, tool_results: str) -> str:
+    """
+    判断任务是否已完成（自主循环核心工具）。
+    当所有工具调用结束后，模型调用此工具进行自我判断。
+    """
+```
+
+**不放在 TOOLS 列表中**，而是作为循环末尾的独立判断函数——避免每次 LLM 调用都要多处理这个工具的描述，减少延迟。
+
+### 3.2 返回格式
+
+```
+done|<简洁总结>|<判断理由>
+```
+
+或
+
+```
+continue|<未完成原因>|<建议的下一步动作>
+```
+
+### 3.3 判断逻辑
+
+```python
+done_result = is_task_done(original_task, "\n".join(tool_results_history))
+done_line = done_result.strip().split("\n")[0]
+
+if done_line.startswith("done|"):
+    print(f"✅ 任务完成")
+    print(reply)
+    break
+elif done_line.startswith("continue|"):
+    print(f"🔄 继续：{done_result}")
+    messages.append({"role": "user", "content": f"[任务判断]: {done_result}"})
+    continue
+```
+
+## 四、完整循环流程
+
+```
+用户提问
+    │
+    ▼
+┌─────────────────────────────────┐
+│  llm_chat(messages, tools=TOOLS) │  ← tools 中不含 is_task_done
+└─────────────────────────────────┘
+    │
+    ├── 有 tool_calls
+    │   ├── 追加 assistant 消息
+    │   ├── 执行工具，追加 tool_result
+    │   └── 继续循环
+    │
+    └── 无 tool_calls
+        │
+        ├── total_tool_calls <= 2 且有内容 → 直接打印回复，结束
+        ├── total_tool_calls > 2
+        │   ├── 调用 is_task_done(task, results_summary)
+        │   ├── done| → 打印回复，结束
+        │   └── continue| → 追加判断结果，继续循环
+        └── total_tool_calls == 0 → 直接结束
+```
+
+## 五、关键实现细节
+
+### 5.1 is_task_done 不在 TOOLS 列表中
+
+如果把 `is_task_done` 放入 `TOOLS` 列表，每次 LLM 调用都要多处理 7 个工具的描述，延迟显著增加。
+
+### 5.2 工具调用计数器
+
+```python
+total_tool_calls = 0  # 在循环外初始化
+
+for tc in result["tool_calls"]:
+    total_tool_calls += 1  # 每次执行工具时递增
+    ...
+```
+
+注意：计数器在**执行工具**时递增，而非在"无 tool_calls"分支递增。
+
+### 5.3 硬上限保护
+
+```python
+MAX_ITERATIONS = 10
+```
+
+防止模型在极端情况下无限循环。
+
+### 5.4 Anthropic 格式兼容
+
+Anthropic 的 assistant 消息中 tool_use 和 text 在同一个 content 列表中，工具结果通过 `role: user` + `tool_result` block 返回。`is_task_done` 函数的调用使用独立的 `llm_chat(...)`，无需传 tools 参数。
+
+## 六、测试验证
+
+| 场景 | 工具调用次数 | is_task_done 触发 | 总耗时 |
+|------|------------|-----------------|--------|
+| `2+3` | 0 | ❌ | ~5s |
+| 列出所有索引 | 1 | ❌ | ~15s |
+| 查询索引前10条 | 1 | ❌ | ~30s |
+| 复杂多步任务（>2步） | >2 | ✅ | 额外+1次LLM调用 |
+
+简单任务（0-2步工具调用）：无额外开销，直接结束。
+复杂多步任务：触发 is_task_done 多一轮 LLM 判断。
+
+## 七、后续优化方向
+
+1. **自适应阈值**：根据任务类型（分析/查询/生成）动态调整 is_task_done 触发阈值
+2. **增量 is_task_done**：不重新总结所有结果，只判断新增结果是否满足任务
+3. **流式输出**：在 is_task_done 判断过程中支持流式输出，用户提前看到进度
 
 ---
 
-## 推荐实现路径
-
-1. 在 `main.py` 新增 `--auto` 参数
-2. 实现 `run_autonomous_mode()` 函数：
-   - 读取 `prd.json`
-   - 按优先级排序选择待执行 story
-   - 单轮调用 LLM 执行实现
-   - 检查 `passes` 字段判断是否完成
-   - 完成则更新 `prd.json` 和 `progress.txt`，继续下一个
-   - 未完成则重试（最多 N 次后跳过并记录）
-3. Git 提交由 `shell_exec` 工具完成
-4. 质量检查由 `shell_exec` 调用 typecheck/lint/test
-
----
-
-## 关键设计原则
-
-> **LLM 不可靠没关系，Python 兜底。**
-
-无论 LLM 在哪一步中止，orchestrator 都能通过状态检查发现并重试，最终把所有 story 跑完。
+*文档生成时间：2026-04-07*

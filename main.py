@@ -98,6 +98,41 @@ def query_long_memory(query: str, top_k=2) -> str:
 # ============================================================================
 # 内置工具函数
 # ============================================================================
+def is_task_done(task: str, tool_results: str) -> str:
+    """
+    判断任务是否已完成（自主循环核心工具）。
+
+    当所有工具调用结束后，模型调用此工具进行自我判断。
+    返回格式：done|<总结>|<理由>  或  continue|<未完成原因>|<建议下一步>
+    """
+    prompt = f"""你是一个任务完成判断专家。
+
+原始任务：{task}
+
+工具执行结果汇总：
+{tool_results}
+
+请严格判断：任务是否已完整完成？
+
+完成标准（必须全部满足）：
+1. 用户的问题已经被完整回答
+2. 所有必要的工具调用已执行
+3. 结果已准备好返回给用户
+
+如果已完成，返回：
+done|<简洁总结>|<判断理由>
+
+如果未完成（缺少信息、结果不够、需要进一步操作等），返回：
+continue|<未完成原因>|<建议的下一步动作>
+
+直接返回以上格式，不要有其他解释文字。"""
+
+    # 用独立的 LLM 调用做自我判断，不用再传 tools
+    done_llm = llm_chat([{"role": "user", "content": prompt}])
+    return (done_llm["content"] or "").strip()
+
+
+# ============================================================================
 def read_file(file_path: str) -> str:
     """读取本地文件内容"""
     with open(file_path, "r", encoding="utf-8") as f:
@@ -341,7 +376,7 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
         cmd_str = f'"{script}" {args}'
 
     try:
-        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=os.environ, shell=True)
+        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=os.environ, shell=True, stdin=subprocess.DEVNULL)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:
@@ -517,7 +552,7 @@ TOOLS = [
                 "required": ["query"]
             }
         }
-    }
+    },
 ]
 
 TOOL_MAP = {
@@ -525,7 +560,7 @@ TOOL_MAP = {
     "write_file": write_file,
     "shell_exec": shell_exec,
     "save_long_memory": save_long_memory,
-    "query_long_memory": query_long_memory
+    "query_long_memory": query_long_memory,
 }
 
 
@@ -704,46 +739,46 @@ def chat_loop():
         messages = compact_context(messages)
         messages.append({"role": "user", "content": user_input})
 
+        tool_results_history = []
         while True:
             result = llm_chat(messages, tools=TOOLS)
-            message = result["raw"]
             tool_calls = result["tool_calls"]
 
-            if tool_calls:
-                if LLM_PROVIDER == "anthropic":
-                    messages.append({"role": "assistant", "content": result.get("assistant_content") or [{"type": "text", "text": result["content"] or ""}]})
+            if not tool_calls:
+                # 无工具调用 → is_task_done 自我判断
+                done_result = is_task_done(user_input, "\n".join(tool_results_history))
+                done_line = done_result.strip().split("\n")[0]
+                if done_line.startswith("done|"):
+                    print(f"Agent：{_normalize_text(result['content'] or '')}")
+                elif done_line.startswith("continue|"):
+                    print(f"[is_task_done] 🔄 继续：{done_result}")
+                    messages.append({"role": "user", "content": f"[任务判断]: {done_result}"})
+                    continue
                 else:
-                    messages.append(result["raw"].to_dict())
-
-                for tc in tool_calls:
-                    if LLM_PROVIDER == "anthropic":
-                        tool_name = tc["name"]
-                        tool_args = tc["arguments"]
-                        tool_id = tc["id"]
-                    else:
-                        tool_name = tc.function.name
-                        tool_args = json.loads(tc.function.arguments)
-                        tool_id = tc.id
-                    tool_result = TOOL_MAP[tool_name](**tool_args)
-
-                    if LLM_PROVIDER == "anthropic":
-                        messages.append({
-                            "role": "user",
-                            "content": [{
-                                "type": "tool_result",
-                                "tool_use_id": tool_id,
-                                "content": tool_result
-                            }]
-                        })
-                    else:
-                        messages.append({"role": "tool", "tool_call_id": tool_id, "name": tool_name, "content": tool_result})
-                    print(f"Agent：调用工具{tool_name}({tool_args}) -> {tool_result}")
-            else:
-                reply = result["content"]
+                    print(f"Agent：{_normalize_text(result['content'] or '')}")
                 break
 
-        messages.append({"role": "assistant", "content": reply})
-        print(f"Agent：{_normalize_text(reply)}")
+            if LLM_PROVIDER == "anthropic":
+                messages.append({"role": "assistant", "content": result.get("assistant_content") or [{"type": "text", "text": result["content"] or ""}]})
+            else:
+                messages.append(result["raw"].to_dict())
+
+            result_blocks = []
+            for tc in tool_calls:
+                if LLM_PROVIDER == "anthropic":
+                    tool_name, tool_args, tool_id = tc["name"], tc["arguments"], tc["id"]
+                else:
+                    tool_name, tool_args, tool_id = tc.function.name, json.loads(tc.function.arguments), tc.id
+                tool_result = TOOL_MAP[tool_name](**tool_args)
+                tool_results_history.append(f"[{tool_name}]: {tool_result}")
+                print(f"Agent：调用工具{tool_name}({tool_args}) -> {tool_result}")
+                if LLM_PROVIDER == "anthropic":
+                    result_blocks.append({"type": "tool_result", "tool_use_id": tool_id, "content": tool_result})
+                else:
+                    messages.append({"role": "tool", "tool_call_id": tool_id, "name": tool_name, "content": tool_result})
+
+            if LLM_PROVIDER == "anthropic":
+                messages.append({"role": "user", "content": result_blocks})
 
 
 if __name__ == "__main__":
@@ -818,41 +853,52 @@ if __name__ == "__main__":
             messages.append(sys_msg)
         messages.append({"role": "user", "content": args.prompt})
         try:
-            # 循环调用 LLM，直到 LLM 不再发工具调用
+            original_task = args.prompt
+            tool_results_history = []  # 记录所有工具执行结果，供 is_task_done 使用
             while True:
                 result = llm_chat(messages, tools=TOOLS, temperature=eff_temp)
 
                 if not result["tool_calls"]:
-                    print(f"[reply] {_normalize_text(result['content'])}")
-                    break
+                    # 无工具调用 → is_task_done 自我判断
+                    done_result = is_task_done(original_task, "\n".join(tool_results_history))
+                    print(f"[is_task_done] {done_result}")
+                    done_line = done_result.strip().split("\n")[0]
+                    if done_line.startswith("done|"):
+                        print(f"✅ 任务完成")
+                        print(f"[reply] {_normalize_text(result['content'] or '')}")
+                        break
+                    elif done_line.startswith("continue|"):
+                        print(f"🔄 继续执行：{done_result}")
+                        messages.append({"role": "user", "content": f"[任务判断]: {done_result}"})
+                    else:
+                        print(f"[reply] {_normalize_text(result['content'] or '')}")
+                        break
 
-                # 追加 assistant 消息（带 tool_use blocks）
+                # 追加 assistant 消息
                 if LLM_PROVIDER == "anthropic":
-                    assistant_content = result.get("assistant_content") or \
-                        ([{"type": "text", "text": result["content"]}] if result["content"] else [{"type": "text", "text": ""}])
-                    messages.append({"role": "assistant", "content": assistant_content})
+                    messages.append({"role": "assistant", "content": result.get("assistant_content") or [{"type": "text", "text": result["content"] or ""}]})
                 else:
                     messages.append(result["raw"].to_dict())
 
-                # 追加一条 user 消息，包含所有 tool_result（Anthropic 要求所有结果合并到一条消息）
-                tool_results = []
+                # 执行工具
+                result_blocks = []
                 for tc in result["tool_calls"]:
                     if LLM_PROVIDER == "anthropic":
                         t_name, t_args, t_id = tc["name"], tc["arguments"], tc["id"]
                     else:
-                        t_name = tc.function.name
-                        t_args = json.loads(tc.function.arguments)
-                        t_id = tc.id
+                        t_name, t_args, t_id = tc.function.name, json.loads(tc.function.arguments), tc.id
                     print(f"[tool] {t_name}: {t_args}")
                     t_result = TOOL_MAP[t_name](**t_args)
                     print(f"[tool result] {t_result[:200]}")
+                    tool_results_history.append(f"[{t_name}]: {t_result}")
                     if LLM_PROVIDER == "anthropic":
-                        tool_results.append({"type": "tool_result", "tool_use_id": t_id, "content": t_result})
+                        result_blocks.append({"type": "tool_result", "tool_use_id": t_id, "content": t_result})
                     else:
                         messages.append({"role": "tool", "tool_call_id": t_id, "name": t_name, "content": t_result})
 
                 if LLM_PROVIDER == "anthropic":
-                    messages.append({"role": "user", "content": tool_results})
+                    messages.append({"role": "user", "content": result_blocks})
+
         except Exception as e:
             print(f"❌ LLM 调用失败: {e}")
         exit(0)

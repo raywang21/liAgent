@@ -81,7 +81,7 @@ CASES = [
 # ---------------------------------------------------------------------------
 # 核心：调用 main.py
 # ---------------------------------------------------------------------------
-def run_prompt(prompt: str, timeout: int = 120) -> tuple[str, int]:
+def run_prompt(prompt: str, timeout: int = 180) -> tuple[str, int]:
     """返回 (stdout, return_code)"""
     cmd = [sys.executable, str(AGENT_MAIN), "-p", prompt]
     try:

@@ -67,6 +67,4 @@ python scripts/opensearch_helper.py --action count --index my-index
 ### Get Index Mapping
 python scripts/opensearch_helper.py --action get-mapping --index my-index
 
-## References
 
-- `references/configuration.md` — Connection setup and authentication

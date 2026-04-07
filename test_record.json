@@ -1,32 +1,32 @@
 {
-  "recorded_at": "2026-04-07 12:14:02",
+  "recorded_at": "2026-04-07 22:24:24",
   "cases": [
     {
       "id": 1,
       "name": "基础对话",
       "prompt": "hi",
-      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] hi  (temperature=0.0)\n[reply] 你\n好\n！\n有\n什\n么\n可\n以\n帮\n你\n的\n？",
+      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] hi  (temperature=0.0)\n[reply] 你好！有什么可以帮你的？",
       "recorded_substring": true
     },
     {
       "id": 2,
       "name": "数学计算",
       "prompt": "请计算2+3",
-      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请计算2+3  (temperature=0.0)\n[tool] skill_calc: {'args': '2+3'}\n[tool result] 结果：5\n\n[reply] 2\n \n+\n \n3\n \n=\n \n5",
+      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请计算2+3  (temperature=0.0)\n[tool] skill_calc: {'args': '2+3'}\n[tool result] 结果：5\n\n[reply] 2+3=**5**",
       "recorded_substring": true
     },
     {
       "id": 3,
       "name": "列出所有 OpenSearch 索引",
       "prompt": "请列出opensearch的所有索引",
-      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请列出opensearch的所有索引  (temperature=0.0)\n[tool] skill_opensearch: {'action': 'list-indices'}\n[tool result] [\n  {\n    \"index\": \"security-auditlog-2026.03.16\",\n    \"health\": \"green\",\n    \"status\": \"open\",\n    \"docs.count\": \"96\",\n    \"store.size\": \"271.6kb\"\n  },\n  {\n    \"index\": \".ql-datasources\",\n    \"health\n[reply] O\np\ne\nn\nS\ne\na\nr\nc\nh\n \n集\n群\n共\n有\n \n*\n*\n9\n6\n*\n*\n \n个\n索\n引\n，\n主\n要\n包\n括\n以\n下\n几\n类\n：\n\n\n\n\n*\n*\n系\n统\n索\n引\n：\n*\n*\n\n\n-\n \n`\n.\no\np\ne\nn\nd\ni\ns\nt\nr\no\n_\ns\ne\nc\nu\nr\ni\nt\ny\n`\n \n-\n \n安\n全\n配\n置\n\n\n-\n \n`\n.\nk\ni\nb\na\nn\na\n_\n*\n`\n \n系\n列\n \n(\n1\n-\n1\n2\n)\n \n-\n \nK\ni\nb\na\nn\na\n/\nD\na\ns\nh\nb\no\na\nr\nd\ns\n \n配\n置\n\n\n-\n \n`\n.\np\nl\nu\ng\ni\nn\ns\n-\nm\nl\n-\nc\no\nn\nf\ni\ng\n`\n \n-\n \nM\nL\n \n配\n置\n\n\n\n\n*\n*\n安\n全\n审\n计\n日\n志\n：\n*\n*\n\n\n-\n \n`\ns\ne\nc\nu\nr\ni\nt\ny\n-\na\nu\nd\ni\nt\nl\no\ng\n-\n2\n0\n2\n6\n.\n0\n3\n.\n*\n`\n \n及\n \n`\ns\ne\nc\nu\nr\ni\nt\ny\n-\na\nu\nd\ni\nt\nl\no\ng\n-\n2\n0\n2\n6\n.\n0\n4\n.\n*\n`\n\n\n\n\n*\n*\n业\n务\n索\n引\n：\n*\n*\n\n\n-\n \n`\nt\no\np\n_\nq\nu\ne\nr\ni\ne\ns\n-\n*\n`\n \n-\n \n查\n询\n统\n计\n（\n多\n个\n日\n期\n版\n本\n）\n\n\n-\n \n`\no\np\ne\nn\ns\ne\na\nr\nc\nh\n_\nd\na\ns\nh\nb\no\na\nr\nd\ns\n_\ns\na\nm\np\nl\ne\n_\nd\na\nt\na\n_\nl\no\ng\ns\n`\n \n-\n \n示\n例\n日\n志\n数\n据\n\n\n\n\n*\n*\nS\nh\ni\nn\ny\nl\no\ng\nm\n \n相\n关\n（\n大\n多\n \ny\ne\nl\nl\no\nw\n \n状\n态\n，\n空\n数\n据\n）\n：\n*\n*\n\n\n-\n \n`\n.\ns\nh\ni\nn\ny\nl\no\ng\nm\n_\n*\n`\n \n系\n列\n \n-\n \n事\n件\n、\n告\n警\n、\n任\n务\n、\n许\n可\n证\n等\n配\n置\n索\n引\n\n\n\n\n大\n部\n分\n业\n务\n索\n引\n健\n康\n状\n态\n为\n \n*\n*\ng\nr\ne\ne\nn\n*\n*\n，\n但\n \ns\nh\ni\nn\ny\nl\no\ng\nm\n \n相\n关\n索\n引\n多\n为\n \n*\n*\ny\ne\nl\nl\no\nw\n*\n*\n，\n且\n文\n档\n数\n为\n \n0\n。",
+      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请列出opensearch的所有索引  (temperature=0.0)\n[tool] skill_opensearch: {'action': 'list-indices'}\n[tool result] [\n  {\n    \"index\": \"security-auditlog-2026.03.16\",\n    \"health\": \"green\",\n    \"status\": \"open\",\n    \"docs.count\": \"96\",\n    \"store.size\": \"271.6kb\"\n  },\n  {\n    \"index\": \".ql-datasources\",\n    \"health\n[reply] OpenSearch共有**91**个索引，按类型分类如下：###安全审计日志(security-auditlog)|索引名|健康|文档数|大小||--------|------|--------|------||security-auditlog-2026.03.04|green|72|115.8kb||security-auditlog-2026.03.09|green|299|525kb||security-auditlog-2026.03.10|green|106|238.7kb||security-auditlog-2026.03.11|green|56|108.3kb||security-auditlog-2026.03.16|green|96|271.6kb||security-auditlog-2026.03.19|green|21|60.6kb||security-auditlog-2026.03.20|green|9|129.6kb||security-auditlog-2026.03.21|green|7|101.7kb||security-auditlog-2026.03.22|green|3|40.7kb||security-auditlog-2026.03.23|green|29|167.2kb||security-auditlog-2026.04.06|green|6|104.8kb||security-auditlog-2026.04.07|green|13|65.9kb|###TopQueries(top_queries)共15个按日期命名的top_queries索引，2026年3-4月期间###Kibana(.kibana_*)共12个kibana相关索引###系统索引(.opendistro_*/.plugins-*/.tasks)-`.opendistro_security`-安全配置-`.opendistro-job-scheduler-lock`-任务调度锁-`.plugins-ml-config`-ML配置-`.tasks`-任务-`.ql-datasources`-查询数据源###ShinylogM相关(.shinylogm_*)共43个配置和存储索引（部分状态为yellow，文档数为0）###示例数据-`opensearch_dashboards_sample_data_logs`-14074条文档，8.6mb",
       "recorded_substring": true
     },
     {
       "id": 4,
       "name": "查询指定索引前10条记录",
       "prompt": "请返回opensearch索引 '.shinylogm_license' 的前十条记录",
-      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请返回opensearch索引 '.shinylogm_license' 的前十条记录  (temperature=0.0)\n[tool] skill_opensearch: {'action': 'search', 'index': '.shinylogm_license', 'query': '{\"query\": {\"match_all\": {}}, \"size\": 10}'}\n[tool result] {\n  \"took\": 1,\n  \"timed_out\": false,\n  \"_shards\": {\n    \"total\": 1,\n    \"successful\": 1,\n    \"skipped\": 0,\n    \"failed\": 0\n  },\n  \"hits\": {\n    \"total\": {\n      \"value\": 2,\n      \"relation\": \"eq\"\n    \n[reply] 索\n引\n \n`\n.\ns\nh\ni\nn\ny\nl\no\ng\nm\n_\nl\ni\nc\ne\nn\ns\ne\n`\n \n共\n2\n条\n记\n录\n，\n以\n下\n是\n前\n1\n0\n条\n（\n实\n际\n只\n有\n2\n条\n）\n：\n\n\n\n\n|\n \ni\nd\n \n|\n \nn\na\nm\ne\n \n|\n \nt\ny\np\ne\n \n|\n \nl\ni\nc\nD\ne\nv\ni\nc\ne\nN\nu\nm\n \n|\n \ne\nx\np\ni\nr\ne\nD\na\ny\n \n|\n \nc\nr\ne\na\nt\ne\nT\ni\nm\ne\n \n|\n \ne\nn\nd\nT\ni\nm\ne\n \n|\n\n\n|\n-\n-\n-\n|\n-\n-\n-\n|\n-\n-\n-\n|\n-\n-\n-\n|\n-\n-\n-\n|\n-\n-\n-\n|\n-\n-\n-\n|\n\n\n|\n \n9\n1\nf\na\n9\nb\nc\nf\nd\nb\nb\n8\n4\n0\n8\n6\n9\n1\n3\n3\nf\n6\na\n2\nb\n2\n8\n1\n0\nd\n1\n9\n \n|\n \nS\nh\ni\nn\ny\nL\no\ng\nM\n \n|\n \nT\ne\ns\nt\n \n|\n \n1\n0\n \n|\n \n3\n0\n \n|\n \n1\n7\n7\n3\n0\n2\n3\n2\n4\n3\n2\n4\n7\n \n|\n \n2\n0\n2\n6\n-\n0\n4\n-\n0\n8\n \n0\n2\n:\n2\n7\n:\n2\n3\n \n|\n\n\n|\n \ne\n1\ne\nd\n9\nc\nf\nf\nc\nd\n7\n1\n4\n9\n3\n2\n9\nc\n3\n8\n3\n8\n5\n1\nd\nc\n1\n3\n7\nb\na\n4\n \n|\n \nS\nh\ni\nn\ny\nL\no\ng\nM\n \n|\n \nT\ne\ns\nt\n \n|\n \n1\n0\n \n|\n \n1\n0\n0\n \n|\n \n1\n7\n7\n3\n0\n2\n4\n6\n1\n9\n9\n4\n5\n \n|\n \n2\n0\n2\n6\n-\n0\n6\n-\n1\n7\n \n0\n2\n:\n5\n0\n:\n1\n9\n \n|\n\n\n\n\n字\n段\n说\n明\n：\n\n\n-\n \n`\nl\ni\nc\ne\nn\ns\ne\n`\n:\n \n许\n可\n证\n密\n钥\n（\n加\n密\n字\n符\n串\n）\n\n\n-\n \n`\nl\ni\nc\nD\ne\nv\ni\nc\ne\nN\nu\nm\n`\n:\n \n授\n权\n设\n备\n数\n\n\n-\n \n`\ne\nx\np\ni\nr\ne\nD\na\ny\n`\n:\n \n剩\n余\n天\n数\n\n\n-\n \n`\nc\nr\ne\na\nt\ne\nT\ni\nm\ne\n`\n:\n \n创\n建\n时\n间\n（\n毫\n秒\n时\n间\n戳\n）\n\n\n-\n \n`\ne\nn\nd\nT\ni\nm\ne\n`\n:\n \n过\n期\n时\n间\n\n\n-\n \n`\nt\ny\np\ne\n`\n:\n \n许\n可\n证\n类\n型\n（\n均\n为\n \nT\ne\ns\nt\n）",
+      "recorded": "[info] SOUL.md loaded (232 chars)\n✅ Loaded skill: calc\n✅ Loaded skill: opensearch\n[prompt] 请返回opensearch索引 '.shinylogm_license' 的前十条记录  (temperature=0.0)\n❌ LLM 调用失败: Request timed out or interrupted. This could be due to a network timeout, dropped connection, or request cancellation. See https://docs.anthropic.com/en/api/errors#long-requests for more details.",
       "recorded_substring": true
     }
   ]
