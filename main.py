@@ -35,6 +35,9 @@ if os.path.exists(_SOUL_FILE):
 else:
     print("[warn] SOUL.md not found, running without permanent rules")
 
+# CLI soul 文件路径（解析 args 后覆盖，None 表示使用默认 SOUL.md）
+EFF_SOUL_PATH = None
+
 # ============================================================================
 # 长期记忆向量库
 # ============================================================================
@@ -419,11 +422,18 @@ TOOL_MAP = {
 # ============================================================================
 # 上下文压缩
 # ============================================================================
-def make_system_message() -> dict:
-    """返回 SOUL.md 对应的 system 消息，始终保持在 messages 首位"""
-    if SOUL_CONTENT:
-        return {"role": "system", "content": SOUL_CONTENT}
-    return None
+def make_system_message(soul_path: str = None) -> dict:
+    """返回 SOUL.md 对应的 system 消息，始终保持在 messages 首位
+    soul_path: 指定文件路径，None 则用默认 ./SOUL.md
+    """
+    path = soul_path or (EFF_SOUL_PATH if EFF_SOUL_PATH else _SOUL_FILE)
+    if not os.path.exists(path):
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        content = f.read().strip()
+    if not content:
+        return None
+    return {"role": "system", "content": content}
 
 
 def compact_context(messages: list):
@@ -513,7 +523,14 @@ if __name__ == "__main__":
     parser.add_argument("--info", action="store_true", help="显示 Agent 信息和工具列表")
     parser.add_argument("--temperature", "-T", type=float, default=None,
                         help="覆盖 .env 中的 LLM_TEMPERATURE（仅 -p 模式生效）")
+    parser.add_argument("--soul", "-s", type=str, default=None,
+                        help="指定 SOUL.md 文件路径（替代默认的 ./SOUL.md）")
     args = parser.parse_args()
+
+    # 指定 soul 文件路径（CLI 优先，否则用默认 SOUL.md）
+    EFF_SOUL_PATH = args.soul
+    if EFF_SOUL_PATH:
+        print(f"[info] 使用自定义 SOUL 文件: {EFF_SOUL_PATH}")
 
     # 启动时加载 skills
     loaded_skills = load_skills()
