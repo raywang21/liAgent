@@ -50,9 +50,47 @@ The `skills/` directory exists but is **not wired** into the agent. The LLM has 
 The agent already has a proven tool invocation system (function calling via `TOOLS` + `TOOL_MAP`). We extend this system to support skills by:
 
 1. **Dynamic discovery** — Scan `skills/` at startup
-2. **Convert skill → tool** — Register each skill as a tool with its full SKILL.md content for LLM context
-3. **Skill execution** — Run the skill's helper script via existing `shell_exec`
-4. **LLM self-reading** — The SKILL.md **body text** (not just frontmatter) is provided to the LLM as part of the tool call, so the LLM reads the usage instructions itself
+2. **Convert skill → tool** — Register each skill as a tool with name + description only (lightweight)
+3. **On-demand detail loading** — If LLM needs more details, it uses `read_file` to fetch the full SKILL.md
+4. **Skill execution** — Run the skill's helper script via existing `shell_exec`
+
+> ⚠️ **Design change (v2)**: Previously SKILL.md full body was embedded in tool description (2000 char limit). Now we adopt **on-demand loading** — initial registration only includes name + description; LLM proactively reads full content via `read_file` when needed. This keeps the initial context small.
+
+### 3.1b On-Demand Loading (Lazy Context)
+
+**Problem**: Embedding full SKILL.md body (up to 2000 chars) per skill bloats every tool call context, even when the skill isn't needed.
+
+**Solution**: Register tools with only `name` + `description`, and provide the SKILL.md path so the LLM can `read_file` it on demand.
+
+**Flow**:
+```
+TOOL_REGISTRATION: skill_opensearch
+  description = "Access OpenSearch... (call read_file for full docs)"
+  hint = "skills/opensearch-skill/SKILL.md"  ← embedded in description
+
+LLM decides to use opensearch skill
+  → calls read_file("skills/opensearch-skill/SKILL.md")
+  → gets full SKILL.md content
+  → continues with detailed knowledge
+```
+
+**Tool description template**:
+```python
+brief = frontmatter.get('description', '')
+tool_description = f"""
+{brief}
+
+如需完整使用说明（包括命令示例、参数说明等），请调用 read_file 工具读取：
+{{"file_path": "skills/{entry}/SKILL.md"}}
+"""
+```
+
+**Key advantages**:
+- Initial context lightweight (only name + description per skill)
+- LLM decides when it needs more detail (no over-fetching)
+- Full SKILL.md content available when needed (up to完整文档，无2000字限制)
+- No new tool types needed — `read_file` already exists
+- Backward compatible — existing `read_file` tool unchanged
 
 ### 3.2 Architecture
 
