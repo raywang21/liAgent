@@ -546,6 +546,19 @@ def make_system_message(soul_path: str = None) -> dict:
     return {"role": "system", "content": content}
 
 
+def _normalize_text(text: str) -> str:
+    """清理 MiniMax 等模型输出中字符间多余空格/换行的干扰"""
+    if not text:
+        return ""
+    import re
+    # 把字符间多余的换行和空格压缩为单个换行或空格
+    text = re.sub(r'\n\s*\n', '\n', text)        # 多余空行
+    text = re.sub(r'(?<=[^\s])\n(?=[^\s])', '', text)  # 字符间单个换行
+    text = re.sub(r' +', ' ', text)             # 多余空格
+    text = re.sub(r' *\n *', '\n', text)       # 换行两边的空格
+    return text.strip()
+
+
 def compact_context(messages: list):
     """上下文压缩：system 消息永远保留，只压缩对话历史"""
     system_msgs = [m for m in messages if m.get("role") == "system"]
@@ -730,7 +743,7 @@ def chat_loop():
                 break
 
         messages.append({"role": "assistant", "content": reply})
-        print(f"Agent：{reply}")
+        print(f"Agent：{_normalize_text(reply)}")
 
 
 if __name__ == "__main__":
@@ -810,7 +823,7 @@ if __name__ == "__main__":
                 result = llm_chat(messages, tools=TOOLS, temperature=eff_temp)
 
                 if not result["tool_calls"]:
-                    print(f"[reply] {result['content']}")
+                    print(f"[reply] {_normalize_text(result['content'])}")
                     break
 
                 # 追加 assistant 消息（带 tool_use blocks）
