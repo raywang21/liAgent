@@ -19,8 +19,10 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # 配置
 # ---------------------------------------------------------------------------
-AGENT_MAIN = Path(__file__).parent / "main.py"
-RECORD_FILE = Path(__file__).parent / "test_record.json"
+# 使用绝对路径，避免 /home/shiny/ 与 /mnt/d/ 路径混用导致文件找不到
+_AGENT_DIR = Path("/home/shiny/ray-projects/JavaProjects/OtherTry/liAgent").resolve()
+AGENT_MAIN = _AGENT_DIR / "main.py"
+RECORD_FILE = _AGENT_DIR / "test_record.json"
 
 # OpenSearch 环境变量（测试用例 3、4 需要）
 OPENSEARCH_ENV = {
@@ -164,7 +166,12 @@ def check_case(case: TestCase, record: dict, strict: bool = False) -> tuple[bool
             return False, f"输出含错误关键字 '{kw}'"
 
     # 录制匹配（子串或全文）
-    rec = record.get("recorded", "")
+    # 录制文件结构: {"cases": [{"id": 1, "recorded": "..."}]}
+    rec = ""
+    for c_dict in record.get("cases", []):
+        if c_dict.get("id") == case.id:
+            rec = c_dict.get("recorded", "")
+            break
     if rec:
         if rec in case.actual:
             return True, f"✅ 命中录制（子串匹配）: '{rec[:50]}...'"
@@ -186,7 +193,7 @@ def print_summary(cases: list[TestCase], record: dict):
     print("=" * 60)
     all_pass = True
     for c in cases:
-        passed, detail = check_case(c, {}, strict=False)
+        passed, detail = check_case(c, record, strict=False)
         icon = "✅" if passed else "❌"
         print(f"  [{c.id}] {icon} {c.name:<30} {c.duration_ms:>6}ms  {detail[:50]}")
         if not passed:

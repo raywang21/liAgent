@@ -7,6 +7,19 @@ from openai import OpenAI
 from sentence_transformers import SentenceTransformer, util
 import numpy as np
 
+# --------------------------------------------------------------------------
+# 加载 .env 环境变量文件
+# --------------------------------------------------------------------------
+_env_file = os.path.join(os.path.dirname(__file__), ".env")
+if os.path.exists(_env_file):
+    with open(_env_file, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            os.environ[key.strip()] = val.strip()
+
 # ============================================================================
 # 长期记忆向量库
 # ============================================================================
@@ -317,8 +330,13 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 # ============================================================================
 #client = OpenAI(base_url='http://localhost:11434/v1/', api_key='ollama-local')
 #MODEL = "qwen2.5:3b"
-client = OpenAI(base_url='https://api.deepseek.com/v1', api_key='sk-f9c64fcbb45f4709ab553c45f8653f67')  # 大家按需修改为自己的大模型
-MODEL ="deepseek-chat" 
+client = OpenAI(
+    base_url=os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1"),
+    api_key=os.environ.get("LLM_API_KEY", ""),
+)
+MODEL = os.environ.get("LLM_MODEL", "deepseek-chat")
+LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "30"))
 
 # ============================================================================
 # 工具注册表（内置工具 + 动态 skill 工具）
@@ -392,7 +410,7 @@ def compact_context(messages: list):
         return messages
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{message_json}"
-    compact_response = client.chat.completions.create(model=MODEL, messages=[{"role": "user", "content": compact_prompt}])
+    compact_response = client.chat.completions.create(model=MODEL, messages=[{"role": "user", "content": compact_prompt}], temperature=LLM_TEMPERATURE)
     return [{"role": "assistant", "content": f"【历史对话摘要】{compact_response.choices[0].message.content}"}]
 
 
@@ -429,7 +447,7 @@ def chat_loop():
         messages.append({"role": "user", "content": user_input})
 
         while True:
-            response = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto")
+            response = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", temperature=LLM_TEMPERATURE)
             message = response.choices[0].message
 
             if hasattr(message, 'tool_calls') and message.tool_calls:
@@ -457,6 +475,8 @@ if __name__ == "__main__":
                         help="直接调用 skill，跳过 LLM。例：--skill calc '2+2*3'")
     parser.add_argument("--list-skills", "-l", action="store_true", help="列出已加载的 skills")
     parser.add_argument("--info", action="store_true", help="显示 Agent 信息和工具列表")
+    parser.add_argument("--temperature", "-T", type=float, default=None,
+                        help="覆盖 .env 中的 LLM_TEMPERATURE（仅 -p 模式生效）")
     args = parser.parse_args()
 
     # 启动时加载 skills
@@ -465,7 +485,8 @@ if __name__ == "__main__":
 
     if args.info:
         print(f"=== liAgent 信息 ===")
-        print(f"Model: {MODEL}")
+        print(f"Model: {MODEL}  (temperature={LLM_TEMPERATURE})")
+        print(f"LLM Timeout: {LLM_TIMEOUT}s")
         print(f"Skills: {loaded_skills}")
         print(f"Tools: {len(TOOLS)} 个（{len(TOOLS) - len(loaded_skills)} 个内置 + {len(loaded_skills)} 个 skill）")
         for t in TOOLS:
@@ -502,12 +523,14 @@ if __name__ == "__main__":
         exit(0)
 
     if args.prompt:
-        print(f"[prompt] {args.prompt}")
+        eff_temp = args.temperature if args.temperature is not None else LLM_TEMPERATURE
+        print(f"[prompt] {args.prompt}  (temperature={eff_temp})")
         messages = [{"role": "user", "content": args.prompt}]
         try:
             # 第一轮：让 LLM 决定是否调用工具
             response = client.chat.completions.create(
-                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", timeout=30
+                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto",
+                temperature=eff_temp, timeout=LLM_TIMEOUT
             )
             msg = response.choices[0].message
 
@@ -526,7 +549,8 @@ if __name__ == "__main__":
 
             # 第二轮：把工具结果发回 LLM，获取最终回复
             response = client.chat.completions.create(
-                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto", timeout=30
+                model=MODEL, messages=messages, tools=TOOLS, tool_choice="auto",
+                temperature=eff_temp, timeout=LLM_TIMEOUT
             )
             msg = response.choices[0].message
             print(f"[reply] {msg.content}")
