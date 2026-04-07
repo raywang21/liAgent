@@ -215,9 +215,13 @@ def register_skill_tools():
         if tool_name in existing_names:
             continue  # 跳过已注册的工具
 
-        # 拼接完整 description（description + body，截断到 2000 字符）
-        body_for_llm = meta["body"][:2000]
-        full_description = f"{meta['description']}\n\n{body_for_llm}"
+        # 拼接完整 description（description + read_file 提示，不再塞入 body）
+        # 按需加载：LLM 看到提示后会主动 read_file 获取完整 SKILL.md
+        read_file_hint = (
+            f"如需完整使用说明（包括命令示例、参数说明等），"
+            f"请调用 read_file 工具读取：{{\"file_path\": \"skills/{skill_name}/SKILL.md\"}}"
+        )
+        full_description = f"{meta['description']}\n\n{read_file_hint}"
 
         # opensearch skill 特殊：支持 size/top 参数（LLM 经常想把 size 放在 JSON 外面）
         if meta["name"] == "opensearch":
