@@ -3,9 +3,11 @@ import os
 import subprocess
 import yaml
 
+import numpy as np
+import llm  # LLM 抽象层（唯一需要判断 Provider 的地方）
+
 from openai import OpenAI
 from sentence_transformers import SentenceTransformer, util
-import numpy as np
 
 # --------------------------------------------------------------------------
 # 加载 .env 环境变量文件
@@ -129,60 +131,43 @@ skill_meta: dict = {}
 _skills_registered = False  # 防止重复注册
 
 
-# --------------------------------------------------------------------------
-# SKILL.md 解析
-# --------------------------------------------------------------------------
 def parse_skill_md(path: str):
     """解析 SKILL.md，返回 (frontmatter_dict, body_string)"""
     with open(path, "r", encoding="utf-8") as f:
         content = f.read()
-
-    # Split: ---frontmatter---body
     parts = content.split("---", 2)
     if len(parts) < 3:
         return {}, content.strip()
-
     fm_text = parts[1].strip()
     body = parts[2].strip()
-
     try:
         frontmatter = yaml.safe_load(fm_text) or {}
     except yaml.YAMLError:
         frontmatter = {}
-
     return frontmatter, body
 
 
-# --------------------------------------------------------------------------
-# Skill 发现与加载
-# --------------------------------------------------------------------------
 def load_skills():
     """扫描 skills/ 目录，加载所有有效的 skill"""
     skills_dir = os.path.join(os.path.dirname(__file__), "skills")
     loaded = []
-
     if not os.path.isdir(skills_dir):
         print(f"⚠️  skills/ 目录不存在: {skills_dir}")
         return loaded
-
     for entry in os.listdir(skills_dir):
         skill_path = os.path.join(skills_dir, entry)
         if not os.path.isdir(skill_path):
             continue
-
         skmd = os.path.join(skill_path, "SKILL.md")
         if not os.path.exists(skmd):
             continue
-
         try:
             frontmatter, body = parse_skill_md(skmd)
             name = frontmatter.get("name")
             description = frontmatter.get("description", "")
-
             if not name:
                 print(f"⚠️  Skill {entry} 缺少 name 字段，跳过")
                 continue
-
             skill_meta[entry] = {
                 "dir": skill_path,
                 "name": name,
@@ -193,40 +178,27 @@ def load_skills():
             }
             print(f"✅ Loaded skill: {name}")
             loaded.append(name)
-
         except Exception as e:
             print(f"⚠️  Skill {entry} 加载失败: {e}")
             continue
-
     return loaded
 
 
-# --------------------------------------------------------------------------
-# Skill 工具注册
-# --------------------------------------------------------------------------
 def register_skill_tools():
     """将所有已加载的 skill 注册为 LLM 工具（幂等：重复调用无副作用）"""
     global _skills_registered
     if _skills_registered:
-        return  # 已注册过，直接跳过
-
-    # 预防性去重：跳过已存在的 tool name
+        return
     existing_names = {t["function"]["name"] for t in TOOLS}
-
     for skill_name, meta in skill_meta.items():
         tool_name = f"skill_{meta['name']}"
         if tool_name in existing_names:
-            continue  # 跳过已注册的工具
-
-        # 拼接完整 description（description + read_file 提示，不再塞入 body）
-        # 按需加载：LLM 看到提示后会主动 read_file 获取完整 SKILL.md
+            continue
         read_file_hint = (
             f"如需完整使用说明（包括命令示例、参数说明等），"
             f"请调用 read_file 工具读取：{{\"file_path\": \"skills/{skill_name}/SKILL.md\"}}"
         )
         full_description = f"{meta['description']}\n\n{read_file_hint}"
-
-        # opensearch skill 特殊：支持 size/top 参数（LLM 经常想把 size 放在 JSON 外面）
         if meta["name"] == "opensearch":
             params = {
                 "type": "object",
@@ -246,57 +218,25 @@ def register_skill_tools():
             params = {
                 "type": "object",
                 "properties": {
-                    "args": {
-                        "type": "string",
-                        "description": "Skill arguments as a single string. Include all flags and options."
-                    }
+                    "args": {"type": "string", "description": "Skill arguments as a single string. Include all flags and options."}
                 },
                 "required": ["args"]
             }
-
-        tool_def = {
-            "type": "function",
-            "function": {
-                "name": tool_name,
-                "description": full_description,
-                "parameters": params
-            }
-        }
+        tool_def = {"type": "function", "function": {"name": tool_name, "description": full_description, "parameters": params}}
         TOOLS.append(tool_def)
-
-        # 闭包安全注册，用默认参数 sn=skill_name 捕获当前值
-        # 支持两种调用方式：
-        #   skill_opensearch(args="--action list-indices")  ← 标准方式
-        #   skill_opensearch(action="list-indices")         ← LLM 自由发挥方式
         TOOL_MAP[tool_name] = lambda args=None, sn=skill_name, **kwargs: skill_invoke(sn, args, kwargs)
-
     _skills_registered = True
 
 
-# --------------------------------------------------------------------------
-# Skill 执行
-# --------------------------------------------------------------------------
 def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
-    """执行指定 skill 的 helper 脚本
-
-    支持两种调用方式：
-      skill_invoke("calc", args="2+2*3")
-      skill_invoke("opensearch", kwargs={"action": "list-indices"})
-    """
     meta = skill_meta.get(skill_name)
     if not meta:
         return f"Skill {skill_name} not found"
-
     scripts_dir = os.path.join(meta["dir"], "scripts")
     if not os.path.isdir(scripts_dir):
         return f"Skill {skill_name} has no scripts/ directory"
 
-    # 从 kwargs 重建 args 字符串：action="list-indices" → "--action list-indices"
-    # 也支持 '--action' = "list-indices"（LLM 自由发挥时 key 已含 --）
-    # 注意：JSON 值中的双引号需要特殊处理，避免 shell 转义问题
-    # 策略：把所有值整体用单引号包裹；JSON 值内的单引号替换为 '\''（shell 续写）
     def shell_quote(s):
-        """把字符串安全地包裹在单引号中，处理值内嵌单引号的情况"""
         s = str(s).replace("'", "'\\''")
         return f"'{s}'"
 
@@ -315,33 +255,29 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
     elif not args:
         args = ""
 
-    # 发现可执行文件：.py, .sh, 或有 executable 位的文件
     executables = []
     for f in os.listdir(scripts_dir):
         fp = os.path.join(scripts_dir, f)
         if os.path.isfile(fp) and (f.endswith(".py") or f.endswith(".sh") or os.access(fp, os.X_OK)):
             executables.append((fp, f))
-
     if not executables:
         return f"Skill {skill_name} has no executable scripts"
-
-    # 按文件名排序，取第一个
     script, script_name = sorted(executables)[0]
 
-    # 构建命令
-    # 注意：args 中可能包含 JSON 等复杂字符串（如 {"match_all": {}}），
-    # 不能用 str.split() 或 shlex.split() 拆分（会破坏 JSON）。
-    # 改用 shell=True，让 shell 正确处理引用和空格。
-    # args 来自 LLM（受信任输出），非用户输入，安全性可控。
     if script_name.endswith(".py"):
         cmd_str = f'python3 "{script}" {args}'
     elif script_name.endswith(".sh"):
         cmd_str = f'bash "{script}" {args}'
     else:
         cmd_str = f'"{script}" {args}'
-
     try:
-        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=os.environ, shell=True)
+        # 去掉所有代理相关环境变量，防止 curl 被代理拦截导致超时
+        # 同时保留 OPENSEARCH_* 等业务环境变量
+        env = {k: v for k, v in os.environ.items()
+               if k.upper() not in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY",
+                                     "all_proxy", "http_proxy", "https_proxy",
+                                     "NO_PROXY", "no_proxy")}
+        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=env, shell=True)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:
@@ -351,119 +287,12 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 
 
 # ============================================================================
-# LLM 配置（统一格式，OpenAI / Anthropic 通用）
+# LLM 配置（从 llm.py 透传）
 # ============================================================================
-LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "openai")  # openai | anthropic
-LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1")
-LLM_API_KEY  = os.environ.get("LLM_API_KEY", "")
-LLM_MODEL    = os.environ.get("LLM_MODEL", "deepseek-chat")
-LLM_TEMPERATURE = float(os.environ.get("LLM_TEMPERATURE", "0.0"))
-LLM_TIMEOUT  = int(os.environ.get("LLM_TIMEOUT", "30"))
-
-if LLM_PROVIDER == "anthropic":
-    import anthropic
-    client = anthropic.Anthropic(
-        api_key=LLM_API_KEY,
-        base_url=LLM_BASE_URL if LLM_BASE_URL else None,
-    )
-else:
-    client = OpenAI(
-        base_url=LLM_BASE_URL,
-        api_key=LLM_API_KEY,
-    )
-
-# ============================================================================
-# LLM 统一调用接口（OpenAI / Anthropic 双格式支持）
-# ============================================================================
-
-def convert_tools_to_anthropic(tools: list) -> list:
-    """将 OpenAI 格式工具列表转换为 Anthropic 格式"""
-    result = []
-    for t in tools:
-        fn = t.get("function", {})
-        params = fn.get("parameters", {})
-        result.append({
-            "name": fn["name"],
-            "description": fn.get("description", ""),
-            "input_schema": {
-                "type": "object",
-                "properties": params.get("properties", {}),
-                "required": params.get("required", [])
-            }
-        })
-    return result
-
-
-def parse_anthropic_tool_calls(response) -> tuple[list, str]:
-    """解析 Anthropic 响应中的工具调用
-    返回: (tool_calls_list, text_content)
-    tool_calls_list 元素: {"name": str, "arguments": dict, "id": str}
-    """
-    tool_calls = []
-    text_parts = []
-    stop_reason = getattr(response, "stop_reason", None)
-
-    for block in response.content:
-        if block.type == "text":
-            text_parts.append(block.text)
-        elif block.type == "tool_use":
-            tool_calls.append({
-                "name": block.name,
-                "arguments": block.input,
-                "id": block.id,
-            })
-    return tool_calls, "\n".join(text_parts), stop_reason
-
-
-def llm_chat(messages: list, tools: list = None, temperature: float = None) -> dict:
-    """统一对话接口，屏蔽 OpenAI / Anthropic 格式差异
-    返回: {"content": str|None, "tool_calls": list|None, "raw": response}
-    """
-    eff_temp = temperature if temperature is not None else LLM_TEMPERATURE
-
-    if LLM_PROVIDER == "anthropic":
-        system_msg = next((m for m in messages if m["role"] == "system"), None)
-        history = [m for m in messages if m["role"] != "system"]
-        anthropic_tools = convert_tools_to_anthropic(tools) if tools else None
-
-        response = client.messages.create(
-            model=LLM_MODEL,
-            system=system_msg["content"] if system_msg else "",
-            messages=history,
-            tools=anthropic_tools,
-            temperature=eff_temp,
-            max_tokens=4096,
-            timeout=LLM_TIMEOUT,
-        )
-        tool_calls, text_parts, stop_reason = parse_anthropic_tool_calls(response)
-        # 分离 text 和 tool_use blocks
-        text_block = [{"type": "text", "text": t} for t in text_parts if t]
-        tool_blocks = [{"type": "tool_use", "id": tc["id"], "name": tc["name"], "input": tc["arguments"]} for tc in tool_calls]
-        assistant_content = tool_blocks + text_block  # tool_use 放前面，text 放后面（Anthropic 惯例）
-        return {
-            "content": "\n".join(text_parts) if text_parts else None,
-            "tool_calls": tool_calls if tool_calls else None,
-            "stop_reason": stop_reason,
-            "raw": response,
-            "assistant_content": assistant_content,  # 用于直接拼入 messages 历史
-        }
-    else:
-        params = {
-            "model": LLM_MODEL,
-            "messages": messages,
-            "temperature": eff_temp,
-            "timeout": LLM_TIMEOUT,
-        }
-        if tools:
-            params["tools"] = tools
-            params["tool_choice"] = "auto"
-        response = client.chat.completions.create(**params)
-        msg = response.choices[0].message
-        return {
-            "content": msg.content,
-            "tool_calls": msg.tool_calls if hasattr(msg, "tool_calls") and msg.tool_calls else None,
-            "raw": msg,
-        }
+LLM_PROVIDER = llm.LLM_PROVIDER()
+LLM_MODEL    = llm.LLM_MODEL()
+LLM_TEMPERATURE = llm.LLM_TEMPERATURE()
+LLM_TIMEOUT  = llm.LLM_TIMEOUT()
 
 
 # ============================================================================
@@ -499,11 +328,7 @@ TOOLS = [
         "function": {
             "name": "save_long_memory",
             "description": "当用户提到需要记忆什么东西时，保存下来",
-            "parameters": {
-                "type": "object",
-                "properties": {"content": {"type": "string", "description": "要记住的内容"}},
-                "required": ["content"]
-            }
+            "parameters": {"type": "object", "properties": {"content": {"type": "string", "description": "要记住的内容"}}, "required": ["content"]}
         }
     },
     {
@@ -511,11 +336,7 @@ TOOLS = [
         "function": {
             "name": "query_long_memory",
             "description": "当用户提到要回忆什么东西时，检索记忆",
-            "parameters": {
-                "type": "object",
-                "properties": {"query": {"type": "string", "description": "检索关键词"}},
-                "required": ["query"]
-            }
+            "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "检索关键词"}}, "required": ["query"]}
         }
     }
 ]
@@ -532,45 +353,36 @@ TOOL_MAP = {
 # ============================================================================
 # 上下文压缩
 # ============================================================================
-def make_system_message(soul_path: str = None) -> dict:
-    """返回 SOUL.md 对应的 system 消息，始终保持在 messages 首位
-    soul_path: 指定文件路径，None 则用默认 ./SOUL.md
-    """
-    path = soul_path or (EFF_SOUL_PATH if EFF_SOUL_PATH else _SOUL_FILE)
-    if not os.path.exists(path):
-        return None
-    with open(path, "r", encoding="utf-8") as f:
-        content = f.read().strip()
-    if not content:
-        return None
-    return {"role": "system", "content": content}
+def make_system_message(soul_path: str = None) -> dict | None:
+    return llm.LLMAdapter.make_system_message(
+        soul_path=soul_path,
+        default_soul=_SOUL_FILE,
+        eff_soul=EFF_SOUL_PATH,
+    )
 
 
 def _normalize_text(text: str) -> str:
-    """清理 MiniMax 等模型输出中字符间多余空格/换行的干扰"""
     if not text:
         return ""
     import re
-    # 把字符间多余的换行和空格压缩为单个换行或空格
-    text = re.sub(r'\n\s*\n', '\n', text)        # 多余空行
-    text = re.sub(r'(?<=[^\s])\n(?=[^\s])', '', text)  # 字符间单个换行
-    text = re.sub(r' +', ' ', text)             # 多余空格
-    text = re.sub(r' *\n *', '\n', text)       # 换行两边的空格
+    text = re.sub(r'\n\s*\n', '\n', text)
+    text = re.sub(r'(?<=[^\s])\n(?=[^\s])', '', text)
+    text = re.sub(r' +', ' ', text)
+    text = re.sub(r' *\n *', '\n', text)
     return text.strip()
 
 
 def compact_context(messages: list):
-    """上下文压缩：system 消息永远保留，只压缩对话历史"""
+    adapter = llm.get_llm_adapter()
     system_msgs = [m for m in messages if m.get("role") == "system"]
     history = [m for m in messages if m.get("role") != "system"]
-
     history_json = json.dumps(history, ensure_ascii=False)
     if len(history_json) <= 100:
-        return system_msgs + history  # 无需压缩
+        return system_msgs + history
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
-    compact_response = llm_chat([{"role": "user", "content": compact_prompt}])
-    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{compact_response['content']}"}]
+    result = llm.llm_chat([{"role": "user", "content": compact_prompt}])
+    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{result.content}"}]
     return system_msgs + compressed
 
 
@@ -579,7 +391,6 @@ def compact_context(messages: list):
 # ============================================================================
 
 def cmd_context(messages: list):
-    """打印当前 messages 摘要，不修改状态"""
     if not messages:
         print("上下文为空，当前无消息。")
         return
@@ -590,132 +401,84 @@ def cmd_context(messages: list):
     print(f"=== 当前上下文摘要 ===")
     print(f"消息数：{len(messages)} 条（{counts['user']} user, {counts['assistant']} assistant, {counts['system']} system, {counts['tool']} tool）")
     print(f"总字符数：{total_chars} chars\n")
-    def _get_preview(content):
-        """从 content 中提取预览字符串，支持 str 或 list（Anthropic content blocks）"""
-        if isinstance(content, list):
-            # Anthropic content blocks：提取 text 和 tool_use
-            parts = []
-            for b in content:
-                if isinstance(b, dict):
-                    if b.get("type") == "text":
-                        parts.append(b.get("text", ""))
-                    elif b.get("type") == "tool_use":
-                        parts.append(f"[tool_use:{b.get('name','')}]")
-            raw = " ".join(parts)
-        else:
-            raw = str(content) if content else ""
-        return raw[:80].replace("\n", " ") + ("..." if len(raw) > 80 else "")
-
     for i, m in enumerate(messages):
         role = m.get("role", "?")
-        content = m.get("content", "")
-        preview = _get_preview(content)
+        preview = llm.LLMAdapter.extract_preview(m.get("content", ""))
         print(f"  [{i}] {role}: \"{preview}\"")
 
 
 def cmd_savecontext(messages: list, filepath: str = None) -> str:
-    """保存 messages 到 JSON 文件，返回实际保存路径"""
+    """保存 messages 到 JSON，附加 Provider 元数据"""
     import time
     if not filepath:
         filepath = f"context_{time.strftime('%Y%m%d_%H%M%S')}.json"
     payload = {
         "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "provider": llm.LLM_PROVIDER(),
         "description": "手动保存的对话上下文",
-        "messages": messages
+        "messages": messages,
     }
     try:
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
         total_chars = len(json.dumps(payload, ensure_ascii=False))
-        print(f"✅ 已保存 {len(messages)} 条消息到 {filepath}（{total_chars} chars）")
+        print(f"✅ 已保存 {len(messages)} 条消息到 {filepath}（{total_chars} chars，Provider={llm.LLM_PROVIDER()}）")
         return filepath
     except Exception as e:
         print(f"❌ 保存失败：{e}")
         return ""
 
 
-def cmd_loadcontext(filepath: str) -> list:
-    """从 JSON 文件加载 messages，按原样加载，不做任何自动补充"""
+def cmd_loadcontext(filepath: str) -> list | None:
+    """从 JSON 加载 messages，校验 Provider 是否匹配"""
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             payload = json.load(f)
-        messages = payload.get("messages", [])
     except Exception as e:
         print(f"❌ 加载失败：{e}")
-        return None  # None 表示失败，chat_loop 不修改 messages
-
-    print(f"✅ 已加载 {len(messages)} 条消息（覆盖当前上下文）")
+        return None
+    saved_provider = payload.get("provider", "unknown")
+    if saved_provider != llm.LLM_PROVIDER():
+        print(f"❌ Provider 不匹配：保存时为 {saved_provider}，当前为 {llm.LLM_PROVIDER()}")
+        print(f"   请切换回 {saved_provider} 后再加载，或开启新对话。")
+        return None
+    messages = payload.get("messages", [])
+    print(f"✅ 已加载 {len(messages)} 条消息（Provider={saved_provider}）")
     return messages
 
 
 # ============================================================================
 # LLM 工具调用处理（chat_loop 和 args.prompt 共用）
 # ============================================================================
-def _append_assistant_message(messages: list, result: dict):
-    """将 assistant 消息追加到 messages（兼容 OpenAI / Anthropic）"""
-    if LLM_PROVIDER == "anthropic":
-        content = result.get("assistant_content") or \
-            ([{"type": "text", "text": result["content"]}] if result["content"] else [{"type": "text", "text": ""}])
-        messages.append({"role": "assistant", "content": content})
-    else:
-        messages.append(result["raw"].to_dict())
-
-
-def process_result(messages: list, result: dict) -> tuple[list, str | None]:
-    """处理一次 LLM 调用结果：
-       - 有 tool_calls：执行工具，追加 assistant 消息 + tool 结果，返回 (messages, None)
-       - 无 tool_calls：直接追加 assistant 回复，返回 (messages, reply_text)
-       返回的 reply_text 为 None 时表示还有后续工具调用，需要继续循环
+def process_result(messages: list, result: llm.NormalizedResult) -> tuple[list, str | None]:
+    """处理一次 LLM 调用结果，统一接口
+    - 有 tool_calls：执行工具，追加消息，返回 (messages, None)
+    - 无 tool_calls：直接追加 assistant 回复，返回 (messages, reply_text)
     """
-    tool_calls = result["tool_calls"]
-
-    if not tool_calls:
-        reply = result["content"]
+    if not result.tool_calls:
+        reply = result.content
         messages.append({"role": "assistant", "content": reply})
         return messages, reply
 
-    _append_assistant_message(messages, result)
+    adapter = llm.get_llm_adapter()
+    adapter.append_assistant_message(messages, result)
 
-    tool_results = []
-    for tc in tool_calls:
-        if LLM_PROVIDER == "anthropic":
-            t_name = tc["name"]
-            t_args = tc["arguments"]
-            t_id = tc["id"]
-        else:
-            t_name = tc.function.name
-            t_args = json.loads(tc.function.arguments)
-            t_id = tc.id
-
-        t_result = TOOL_MAP[t_name](**t_args)
-        print(f"[tool] {t_name}: {t_args}")
+    results = {}
+    for tc in result.tool_calls:
+        args = adapter.normalize_tool_args(tc)
+        t_result = TOOL_MAP[tc.name](**args)
+        print(f"[tool] {tc.name}: {args}")
         print(f"[tool result] {t_result[:200] if t_result else '(empty)'}")
+        results[tc.id] = t_result
 
-        if LLM_PROVIDER == "anthropic":
-            tool_results.append({
-                "type": "tool_result",
-                "tool_use_id": t_id,
-                "content": t_result
-            })
-        else:
-            messages.append({
-                "role": "tool",
-                "tool_call_id": t_id,
-                "name": t_name,
-                "content": t_result
-            })
-
-    if LLM_PROVIDER == "anthropic" and tool_results:
-        messages.append({"role": "user", "content": tool_results})
-
-    return messages, None  # None = 继续循环
+    adapter.append_tool_results(messages, result.tool_calls, results)
+    return messages, None
 
 
 # ============================================================================
 # 对话主循环
 # ============================================================================
 def chat_loop():
-    # 启动时加载 skill
     print("=== 极简Agent启动成功，输入/quit退出, 输入/compact压缩上下文, 输入/clear清空上下文 ===")
     print("正在加载 skills...")
     loaded_skills = load_skills()
@@ -745,8 +508,6 @@ def chat_loop():
                 messages.append(sys_msg)
             print("Agent：上下文已清空！")
             continue
-
-        # ---- 上下文管理命令 ----
         if user_input.startswith("/context"):
             cmd_context(messages)
             continue
@@ -768,7 +529,7 @@ def chat_loop():
         messages.append({"role": "user", "content": user_input})
 
         while True:
-            result = llm_chat(messages, tools=TOOLS)
+            result = llm.llm_chat(messages, tools=TOOLS)
             messages, reply = process_result(messages, result)
             if reply is not None:
                 break
@@ -791,17 +552,16 @@ if __name__ == "__main__":
                         help="指定 SOUL.md 文件路径（替代默认的 ./SOUL.md）")
     args = parser.parse_args()
 
-    # 指定 soul 文件路径（CLI 优先，否则用默认 SOUL.md）
     EFF_SOUL_PATH = args.soul
     if EFF_SOUL_PATH:
         print(f"[info] 使用自定义 SOUL 文件: {EFF_SOUL_PATH}")
 
-    # 启动时加载 skills
     loaded_skills = load_skills()
     register_skill_tools()
 
     if args.info:
         print(f"=== liAgent 信息 ===")
+        print(f"Provider: {llm.LLM_PROVIDER()}")
         print(f"Model: {LLM_MODEL}  (temperature={LLM_TEMPERATURE})")
         print(f"LLM Timeout: {LLM_TIMEOUT}s")
         print(f"Skills: {loaded_skills}")
@@ -813,19 +573,14 @@ if __name__ == "__main__":
     if args.list_skills:
         print(f"已加载 {len(loaded_skills)} 个 skills:")
         for name in loaded_skills:
-            meta = None
             for sn, m in skill_meta.items():
                 if m["name"] == name:
-                    meta = m
-                    break
-            if meta:
-                desc = meta["description"][:60].replace("\n", " ")
-                print(f"  • {name}: {desc}...")
+                    desc = m["description"][:60].replace("\n", " ")
+                    print(f"  • {name}: {desc}...")
         exit(0)
 
     if args.skill:
         skill_key, skill_args = args.skill
-        # 找 skill_key 对应的 skill_meta key
         matched = None
         for sn, m in skill_meta.items():
             if m["name"] == skill_key:
@@ -849,7 +604,7 @@ if __name__ == "__main__":
         messages.append({"role": "user", "content": args.prompt})
         try:
             while True:
-                result = llm_chat(messages, tools=TOOLS, temperature=eff_temp)
+                result = llm.llm_chat(messages, tools=TOOLS, temperature=eff_temp)
                 messages, reply = process_result(messages, result)
                 if reply is not None:
                     print(f"[reply] {_normalize_text(reply)}")
@@ -858,5 +613,4 @@ if __name__ == "__main__":
             print(f"❌ LLM 调用失败: {e}")
         exit(0)
 
-    # 无参数 → 交互模式
     chat_loop()

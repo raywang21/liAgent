@@ -26,6 +26,25 @@
 
 ## 三、环境配置
 
+### 3.1 代理设置（重要！）
+
+OpenClaw 环境带有代理，执行测试前**必须先取消代理**，否则 curl 访问 OpenSearch 会走代理导致连接失败：
+
+```bash
+unset ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy
+```
+
+取消代理后，可用以下命令验证 OpenSearch 是否正常访问：
+
+```bash
+curl -X GET "https://localhost:9200" -ku admin:Caihong_100
+# 成功返回 JSON 表示 OpenSearch 正常
+```
+
+> ⚠️ 每次新开终端执行测试，都需要先执行 `unset` 命令取消代理。
+
+### 3.2 OpenSearch 认证信息
+
 测试脚本通过**环境变量**注入 OpenSearch 认证信息：
 
 ```python
