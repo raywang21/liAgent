@@ -24,12 +24,10 @@ _AGENT_DIR = Path("/home/shiny/ray-projects/JavaProjects/OtherTry/liAgent").reso
 AGENT_MAIN = _AGENT_DIR / "main.py"
 RECORD_FILE = _AGENT_DIR / "test_record.json"
 
-# OpenSearch 环境变量（测试用例 3、4 需要）
-OPENSEARCH_ENV = {
-    "OPENSEARCH_HOST": "127.0.0.1",
-    "OPENSEARCH_USER": "admin",
-    "OPENSEARCH_PASS": "Caihong_100",
-}
+# OpenSearch 环境变量从 .env 统一读取（main.py 已加载到 os.environ）
+# 注意：run_prompt 用 {**os.environ, **OPENSEARCH_ENV} 合并，
+# 如果 test_agent.py 单独设置了同名 key，会覆盖 .env 的值，
+# 所以这里不再硬编码，保持与 main.py 完全一致的配置。
 
 
 # ---------------------------------------------------------------------------
@@ -85,8 +83,7 @@ def run_prompt(prompt: str, timeout: int = 180) -> tuple[str, int]:
     """返回 (stdout, return_code)"""
     cmd = [sys.executable, str(AGENT_MAIN), "-p", prompt]
     try:
-        env = {**os.environ, **OPENSEARCH_ENV}
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return r.stdout.strip(), r.returncode
     except subprocess.TimeoutExpired:
         return f"[超时 {timeout}s]", -1

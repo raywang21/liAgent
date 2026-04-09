@@ -10,22 +10,6 @@ from openai import OpenAI
 from sentence_transformers import SentenceTransformer, util
 
 # --------------------------------------------------------------------------
-# 加载 .env 环境变量文件
-# --------------------------------------------------------------------------
-_env_file = os.path.join(os.path.dirname(__file__), ".env")
-if os.path.exists(_env_file):
-    with open(_env_file, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, val = line.split("=", 1)
-            key = key.strip()
-            # 去掉值中的 inline 注释（# 后面的内容）
-            val = val.strip().split("#")[0].strip()
-            os.environ[key] = val
-
-# --------------------------------------------------------------------------
 # 加载 SOUL.md（人设规则）
 # --------------------------------------------------------------------------
 _SOUL_FILE = os.path.join(os.path.dirname(__file__), "SOUL.md")
@@ -559,7 +543,7 @@ if __name__ == "__main__":
         import pathlib
         env_path = pathlib.Path(args.env).resolve()
         if env_path.exists():
-            llm._load_env(str(env_path))
+            llm._load_env(str(env_path), override=True)
             print(f"[info] 使用自定义 env 文件: {env_path}")
         else:
             print(f"[warn] env 文件不存在: {env_path}，继续使用已加载的环境变量")

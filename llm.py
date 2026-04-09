@@ -14,10 +14,10 @@ from typing import Any, Literal
 # ============================================================================
 # 加载 .env（让 llm.py 独立可用）
 # ============================================================================
-def _load_env(env_file: str = None):
+def _load_env(env_file: str = None, *, override: bool = False):
     """加载 .env 文件到环境变量
     env_file:  explicit path, None = 默认 .env（与 main.py 同目录）
-    注意：直接赋值 os.environ[key] = val，会覆盖已存在的变量
+    override:  False = setdefault（保留已有变量）；True = 强制覆盖（--env 参数用）
     """
     path = env_file or os.path.join(os.path.dirname(__file__), ".env")
     if os.path.exists(path):
@@ -27,7 +27,12 @@ def _load_env(env_file: str = None):
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, val = line.split("=", 1)
-                os.environ[key.strip()] = val.strip().split("#")[0].strip()
+                key = key.strip()
+                val = val.strip().split("#")[0].strip()
+                if override:
+                    os.environ[key] = val
+                else:
+                    os.environ.setdefault(key, val)
 
 _load_env()  # 默认加载（main.py 在 argparse 后会决定是否覆盖）
 
