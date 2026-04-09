@@ -14,18 +14,22 @@ from typing import Any, Literal
 # ============================================================================
 # 加载 .env（让 llm.py 独立可用）
 # ============================================================================
-def _load_env():
-    env_file = os.path.join(os.path.dirname(__file__), ".env")
-    if os.path.exists(env_file):
-        with open(env_file, "r", encoding="utf-8") as f:
+def _load_env(env_file: str = None):
+    """加载 .env 文件到环境变量
+    env_file:  explicit path, None = 默认 .env（与 main.py 同目录）
+    注意：直接赋值 os.environ[key] = val，会覆盖已存在的变量
+    """
+    path = env_file or os.path.join(os.path.dirname(__file__), ".env")
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 key, val = line.split("=", 1)
-                os.environ.setdefault(key.strip(), val.strip().split("#")[0].strip())
+                os.environ[key.strip()] = val.strip().split("#")[0].strip()
 
-_load_env()
+_load_env()  # 默认加载（main.py 在 argparse 后会决定是否覆盖）
 
 # ============================================================================
 # 配置（始终从环境变量实时读取，不缓存）

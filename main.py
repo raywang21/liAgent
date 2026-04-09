@@ -550,7 +550,19 @@ if __name__ == "__main__":
                         help="覆盖 .env 中的 LLM_TEMPERATURE（仅 -p 模式生效）")
     parser.add_argument("--soul", "-s", type=str, default=None,
                         help="指定 SOUL.md 文件路径（替代默认的 ./SOUL.md）")
+    parser.add_argument("--env", "-e", type=str, default=None,
+                        help="指定 .env 文件路径（替代默认的 ./env）")
     args = parser.parse_args()
+
+    # 重新加载指定的 .env 文件（覆盖默认 .env）
+    if args.env:
+        import pathlib
+        env_path = pathlib.Path(args.env).resolve()
+        if env_path.exists():
+            llm._load_env(str(env_path))
+            print(f"[info] 使用自定义 env 文件: {env_path}")
+        else:
+            print(f"[warn] env 文件不存在: {env_path}，继续使用已加载的环境变量")
 
     EFF_SOUL_PATH = args.soul
     if EFF_SOUL_PATH:
