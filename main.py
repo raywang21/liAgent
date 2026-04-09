@@ -255,13 +255,7 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
     else:
         cmd_str = f'"{script}" {args}'
     try:
-        # 去掉所有代理相关环境变量，防止 curl 被代理拦截导致超时
-        # 同时保留 OPENSEARCH_* 等业务环境变量
-        env = {k: v for k, v in os.environ.items()
-               if k.upper() not in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY",
-                                     "all_proxy", "http_proxy", "https_proxy",
-                                     "NO_PROXY", "no_proxy")}
-        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, env=env, shell=True)
+        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, shell=True)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:

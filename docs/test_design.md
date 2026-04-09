@@ -28,7 +28,7 @@
 
 ### 3.1 代理设置（重要！）
 
-OpenClaw 环境带有代理，执行测试前**必须先取消代理**，否则 curl 访问 OpenSearch 会走代理导致连接失败：
+OpenClaw 环境带有代理，skill 子进程会继承父进程的环境变量。如果需要取消代理，**由调用方在 shell 中执行**，skill 子进程不再自行 unset。
 
 ```bash
 unset ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy
@@ -79,7 +79,7 @@ python main.py                       ← 入口
   │
   ├── import skills
   │     └── skill_invoke()
-  │           → subprocess(env=os.environ)  ← 过滤代理变量，保留业务变量
+  │           → subprocess  ← 原样透传 os.environ，调用方负责 unset 代理
   │
   ▼
 skills/*/scripts/*.sh 或 *.py
@@ -101,7 +101,7 @@ skills/*/scripts/*.sh 或 *.py
 
 - **setdefault**：默认情况下，shell 中已有的环境变量不会被 `.env` 文件覆盖
 - **唯一加载点**：所有 `.env` 加载集中在 `llm._load_env()`，main.py 不重复加载
-- **代理隔离**：skill 子进程过滤 `ALL_PROXY`/`HTTP_PROXY` 等变量，防止 curl 被代理拦截
+- **代理管理由调用方负责**：skill 子进程原样透传 `os.environ`，调用方负责在 shell 中 unset 代理
 - **业务变量透传**：`OPENSEARCH_*`、`LLM_*` 等业务变量透传到子进程，无需在 skill 脚本中单独配置
 
 ### .env 文件示例
@@ -262,7 +262,7 @@ parser.add_argument("--case", "-c", type=int, choices=[1, 2, 3, 4, 5],
 2. **OpenSearch 地址**：统一配置在 `.env` 文件的 `OPENSEARCH_HOST`，不再在 test_agent.py 中硬编码
 3. **录制维护**：每次 LLM 模型或 prompt 模板变更后，建议重新 `--record`
 4. **并发限制**：测试脚本顺序执行，不支持并发
-5. **代理问题**：WSL 环境执行测试前，需先执行 `unset ALL_PROXY ...`（见 3.1 节）
+5. **代理问题**：WSL 环境执行测试前，需先执行 `unset ALL_PROXY ...`（见 3.1 节），skill 子进程不再自行 unset
 
 ---
 
