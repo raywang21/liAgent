@@ -40,7 +40,7 @@ _load_env()  # 默认加载（main.py 在 argparse 后会决定是否覆盖）
 # 配置（始终从环境变量实时读取，不缓存）
 # ============================================================================
 def LLM_PROVIDER(): return os.environ.get("LLM_PROVIDER", "openai")
-def LLM_BASE_URL(): return os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1")
+def LLM_BASE_URL(): return os.environ.get("LLM_BASE_URL", "https://api.deepseek.com")
 def LLM_API_KEY(): return os.environ.get("LLM_API_KEY", "")
 def LLM_MODEL(): return os.environ.get("LLM_MODEL", "deepseek-chat")
 def LLM_TEMPERATURE(): return float(os.environ.get("LLM_TEMPERATURE", "0.0"))
@@ -84,7 +84,7 @@ def get_client():
     """Return a LLM client, re-initializing if LLM_PROVIDER has changed (supports hot-reload after .env load)"""
     global _client, _client_provider
     current_provider = os.environ.get("LLM_PROVIDER", "openai")
-    current_base = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1")
+    current_base = os.environ.get("LLM_BASE_URL", "https://api.deepseek.com")
     current_key = os.environ.get("LLM_API_KEY", "")
 
     if _client is None or _client_provider != current_provider:

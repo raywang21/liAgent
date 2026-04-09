@@ -269,7 +269,6 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
 # ============================================================================
 LLM_PROVIDER = llm.LLM_PROVIDER()
 LLM_MODEL    = llm.LLM_MODEL()
-LLM_TEMPERATURE = llm.LLM_TEMPERATURE()
 LLM_TIMEOUT  = llm.LLM_TIMEOUT()
 
 
@@ -524,8 +523,6 @@ if __name__ == "__main__":
                         help="直接调用 skill，跳过 LLM。例：--skill calc '2+2*3'")
     parser.add_argument("--list-skills", "-l", action="store_true", help="列出已加载的 skills")
     parser.add_argument("--info", action="store_true", help="显示 Agent 信息和工具列表")
-    parser.add_argument("--temperature", "-T", type=float, default=None,
-                        help="覆盖 .env 中的 LLM_TEMPERATURE（仅 -p 模式生效）")
     parser.add_argument("--soul", "-s", type=str, default=None,
                         help="指定 SOUL.md 文件路径（替代默认的 ./SOUL.md）")
     parser.add_argument("--env", "-e", type=str, default=None,
@@ -552,8 +549,8 @@ if __name__ == "__main__":
     if args.info:
         print(f"=== liAgent 信息 ===")
         print(f"Provider: {llm.LLM_PROVIDER()}")
-        print(f"Model: {LLM_MODEL}  (temperature={LLM_TEMPERATURE})")
-        print(f"LLM Timeout: {LLM_TIMEOUT}s")
+        print(f"Model: {LLM_MODEL}  (temperature={llm.LLM_TEMPERATURE()})")
+        print(f"LLM Timeout: {llm.LLM_TIMEOUT()}s")
         print(f"Skills: {loaded_skills}")
         print(f"Tools: {len(TOOLS)} 个（{len(TOOLS) - len(loaded_skills)} 个内置 + {len(loaded_skills)} 个 skill）")
         for t in TOOLS:
@@ -585,8 +582,7 @@ if __name__ == "__main__":
         exit(0)
 
     if args.prompt:
-        eff_temp = args.temperature if args.temperature is not None else LLM_TEMPERATURE
-        print(f"[prompt] {args.prompt}  (temperature={eff_temp})")
+        print(f"[prompt] {args.prompt}")
         messages = []
         sys_msg = make_system_message()
         if sys_msg:
@@ -594,7 +590,7 @@ if __name__ == "__main__":
         messages.append({"role": "user", "content": args.prompt})
         try:
             while True:
-                result = llm.llm_chat(messages, tools=TOOLS, temperature=eff_temp)
+                result = llm.llm_chat(messages, tools=TOOLS)
                 messages, reply = process_result(messages, result)
                 if reply is not None:
                     print(f"[reply] {_normalize_text(reply)}")
