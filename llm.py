@@ -43,7 +43,7 @@ def LLM_PROVIDER(): return os.environ.get("LLM_PROVIDER", "openai")
 def LLM_BASE_URL(): return os.environ.get("LLM_BASE_URL", "https://api.deepseek.com")
 def LLM_API_KEY(): return os.environ.get("LLM_API_KEY", "")
 def LLM_MODEL(): return os.environ.get("LLM_MODEL", "deepseek-chat")
-def LLM_TEMPERATURE(): return float(os.environ.get("LLM_TEMPERATURE", "0.0"))
+def LLM_TEMPERATURE(): return float(os.environ.get("LLM_TEMPERATURE")) if os.environ.get("LLM_TEMPERATURE") is not None else None
 def LLM_TIMEOUT(): return int(os.environ.get("LLM_TIMEOUT", "30"))
 
 # ============================================================================
@@ -205,7 +205,8 @@ class LLMAdapter(ABC):
     # 核心对话
     # --------------------------------------------------------------------------
     @abstractmethod
-    def chat(self, messages: list, tools: list | None, temperature: float | None) -> NormalizedResult:
+    def chat(self, messages: list, tools: list | None, temperature: float | None,
+             timeout: int | None) -> NormalizedResult:
         """发送对话请求，返回统一格式结果"""
 
     # --------------------------------------------------------------------------
@@ -287,15 +288,17 @@ class LLMAdapter(ABC):
 class OpenAIAdapter(LLMAdapter):
     provider = "openai"
 
-    def chat(self, messages, tools, temperature):
+    def chat(self, messages, tools, temperature, timeout=None):
         client = get_client()
         eff_temp = temperature if temperature is not None else LLM_TEMPERATURE()
+        eff_timeout = timeout if timeout is not None else LLM_TIMEOUT()
         params = {
             "model": LLM_MODEL(),
             "messages": messages,
-            "temperature": eff_temp,
-            "timeout": LLM_TIMEOUT(),
+            "timeout": eff_timeout,
         }
+        if eff_temp is not None:
+            params["temperature"] = eff_temp
         if tools:
             params["tools"] = tools
             params["tool_choice"] = "auto"
@@ -344,22 +347,25 @@ class OpenAIAdapter(LLMAdapter):
 class AnthropicAdapter(LLMAdapter):
     provider = "anthropic"
 
-    def chat(self, messages, tools, temperature):
+    def chat(self, messages, tools, temperature, timeout=None):
         client = get_client()
         eff_temp = temperature if temperature is not None else LLM_TEMPERATURE()
+        eff_timeout = timeout if timeout is not None else LLM_TIMEOUT()
         system_msg = self.extract_system_message(messages)
         history = [m for m in messages if m["role"] != "system"]
         anthropic_tools = convert_tools_to_anthropic(tools) if tools else None
 
-        response = client.messages.create(
-            model=LLM_MODEL(),
-            system=system_msg["content"] if system_msg else "",
-            messages=history,
-            tools=anthropic_tools,
-            temperature=eff_temp,
-            max_tokens=4096,
-            timeout=LLM_TIMEOUT(),
-        )
+        kwargs = {
+            "model": LLM_MODEL(),
+            "system": system_msg["content"] if system_msg else "",
+            "messages": history,
+            "tools": anthropic_tools,
+            "max_tokens": 4096,
+            "timeout": eff_timeout,
+        }
+        if eff_temp is not None:
+            kwargs["temperature"] = eff_temp
+        response = client.messages.create(**kwargs)
 
         tool_calls, text_parts, stop_reason = parse_anthropic_tool_calls(response)
         return NormalizedResult(
@@ -421,9 +427,10 @@ def get_llm_adapter() -> LLMAdapter:
 # ============================================================================
 
 def llm_chat(messages: list, tools: list | None = None,
-              temperature: float | None = None) -> NormalizedResult:
+              temperature: float | None = None,
+              timeout: int | None = None) -> NormalizedResult:
     """统一对话接口，屏蔽 OpenAI / Anthropic 格式差异。异常不抛，返回 NormalizedResult(error=...)"""
     try:
-        return get_llm_adapter().chat(messages, tools, temperature)
+        return get_llm_adapter().chat(messages, tools, temperature, timeout)
     except Exception as e:
         return NormalizedResult(content=None, error=e)

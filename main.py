@@ -371,7 +371,7 @@ def compact_context(messages: list, force: bool = False):
             return system_msgs + history
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
-    result = llm.llm_chat([{"role": "user", "content": compact_prompt}])
+    result = llm.llm_chat([{"role": "user", "content": compact_prompt}], temperature=0, timeout=120)
     compressed = [{"role": "assistant", "content": f"【历史对话摘要】{result.content}"}]
     return system_msgs + compressed
 
@@ -502,8 +502,26 @@ def chat_loop(init_messages: list = None):
     if sys_msg and not messages:
         messages.append(sys_msg)
 
+    def _ctx_usage(messages: list) -> tuple[int, int, float]:
+        """返回 (history_chars, threshold_chars, usage_percent)"""
+        history = [m for m in messages if m.get("role") != "system"]
+        history_json = json.dumps(history, ensure_ascii=False)
+        context_window = llm.LLM_CONTEXT_WINDOW()
+        buffer_tokens = 3000
+        threshold_ratio = 0.70
+        chars_per_token = 3.5
+        threshold_chars = int((context_window - buffer_tokens) * chars_per_token * threshold_ratio)
+        history_len = len(history_json)
+        pct = (history_len / threshold_chars * 100) if threshold_chars > 0 else (float('-inf') if history_len > 0 else 0.0)
+        return history_len, threshold_chars, pct
+
     while True:
-        user_input = input("\n你：").strip()
+        _len, _thresh, _pct = _ctx_usage(messages)
+        if _thresh <= 0:
+            usage_str = "⚠️<0%" if _len > 0 else "⚠️0%"
+        else:
+            usage_str = f"{_pct:.0f}%"
+        user_input = input(f"\n你 [ctx {usage_str}]：").strip()
         if user_input == "/quit":
             print("Agent：再见！")
             break

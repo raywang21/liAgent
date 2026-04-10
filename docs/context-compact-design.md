@@ -153,13 +153,113 @@ python main.py -p "继续刚才的任务" --loadcontext ctx.json --compact
 
 ---
 
-## 8. 相关文件
+## 8. Compact 调用时的 Temperature 和 Timeout
 
-| 文件 | 职责 |
-|------|------|
-| `main.py:352` | `compact_context()` 实现 |
-| `main.py:511` | `/compact` 命令调用入口 |
-| `main.py:537` | 自动触发入口（每次 user message 前） |
-| `main.py:650` | `--compact` CLI 参数处理 |
-| `llm.py:52` | `MODEL_CONTEXT_WINDOWS` 映射表 |
-| `llm.py:80` | `LLM_CONTEXT_WINDOW()` 函数 |
+### Temperature — 强制 0.0
+
+```python
+# main.py:374
+result = llm.llm_chat([{"role": "user", "content": compact_prompt}], temperature=0, timeout=120)
+```
+
+compact 调用时**显式传 `temperature=0`**，确保摘要结果确定性，不依赖 .env 配置。
+
+**为何不用 .env 的温度？**
+- 摘要不需要随机性和创意，保持完全可重复
+- 避免 .env 配置较高温度时，每次压缩结果不一致
+
+### Timeout — 120 秒
+
+```python
+result = llm.llm_chat([...], temperature=0, timeout=120)
+```
+
+compact 操作涉及大段历史 JSON 的序列化和 LLM 处理，容易触及普通 30s 超时。显式传 120s 避免大上下文压缩中途超时失败。
+
+### llm_chat() 的 timeout 参数传递链路
+
+```
+compact_context → llm.llm_chat(..., timeout=120)
+                    → LLMAdapter.chat(..., timeout=120)
+                        → OpenAI / Anthropic adapter
+                            → HTTP client timeout=120
+```
+
+正常 prompt 调用（chat_loop、prompt 模式）**不传 timeout**，adapter 内部 fallback 到 `LLM_TIMEOUT()`（.env 默认 30s）。
+
+---
+
+## 9. 交互提示符 — Context 占用百分比显示
+
+chat_loop 每次等待用户输入时，在提示符旁显示当前历史占阈值的大小：
+
+```
+你 [ctx 12%]：
+```
+
+### 计算公式
+
+```python
+threshold_chars = int((context_window - 3000) * 3.5 * 0.70)
+pct = len(history_json) / threshold_chars * 100   # threshold_chars > 0 时
+```
+
+其中 `threshold_chars` 即第 2 节公式计算出的"历史允许最大字符数"，`history_json = json.dumps(history)`。
+
+### 显示规则
+
+| 条件 | 显示 | 含义 |
+|------|------|------|
+| `threshold_chars > 0`，有历史 | `ctx 45%` | 正常，历史占阈值的 45% |
+| `threshold_chars > 0`，历史为空 | `ctx 0%` | 刚启动或 /clear 后 |
+| `threshold_chars <= 0`，有历史 | `ctx ⚠️<0%` | **异常**：context_window < 3000，阈值公式失效 |
+| `threshold_chars <= 0`，历史为空 | `ctx ⚠️0%` | 异常但暂无危险 |
+
+### 为什么要加这个显示？
+
+- **透明性**：用户随时知道当前上下文消耗情况
+- **预警**：看到接近 100% 意味着下条消息极可能触发压缩
+- **异常发现**：看到 `<0%` 或 `⚠️` 能立即察觉 context_window 配置异常
+
+---
+
+## 10. 边界情况：context_window < 3000
+
+当 `context_window <= 3000` 时：
+
+```
+threshold_chars = (context_window - 3000) * 3.5 * 0.70  ≤  0
+```
+
+**后果**：
+- `pct = len(history_json) / threshold_chars` 可能为负数或 0
+- `if len(history_json) <= threshold_chars` 条件永远为 `False`
+- **压缩永远不会自动触发**（即使历史已经非常大）
+
+**处理**：
+- `_ctx_usage()` 显示 `⚠️<0%` 或 `⚠️0%`，提醒用户检查 model 配置
+- 手动 `/compact` 仍可强制触发，不受影响
+
+**常见原因**：
+- 模型 mapping 表过时，新模型不在表中
+- .env 故意配置了一个小值做测试
+
+---
+
+## 11. 相关文件
+
+| 文件 | 关键行 | 职责 |
+|------|--------|------|
+| `main.py:352` | `compact_context()` | 压缩逻辑，含 force 参数、threshold 计算、temperature=0、timeout=120 |
+| `main.py:506` | `_ctx_usage()` | 计算并返回 (history_len, threshold_chars, pct) |
+| `main.py:519` | `你 [ctx N%]：` | chat_loop 提示符，显示占用百分比 |
+| `main.py:539` | 自动触发 | `compact_context(messages)` — force=False，阈值判断 |
+| `main.py:551` | `/compact` 命令 | `compact_context(messages, force=True)` |
+| `main.py:514` | `--compact` CLI | prompt 模式下 loadcontext 之后的强制压缩 |
+| `llm.py:46` | `LLM_TEMPERATURE()` | 未配置返回 `None`，不再默认 0.0 |
+| `llm.py:52` | `MODEL_CONTEXT_WINDOWS` | 主流模型 → context_window 映射表 |
+| `llm.py:80` | `LLM_CONTEXT_WINDOW()` | 优先 .env > 映射表 > 默认 6000 |
+| `llm.py:208` | `LLMAdapter.chat()` | 抽象方法，含 timeout 参数 |
+| `llm.py:291` | `OpenAIAdapter.chat()` | timeout 透传，temperature 条件传递 |
+| `llm.py:350` | `AnthropicAdapter.chat()` | timeout 透传，temperature 条件传递 |
+| `llm.py:429` | `llm_chat()` | 统一入口，含 timeout 透传 |

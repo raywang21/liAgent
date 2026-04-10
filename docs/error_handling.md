@@ -108,10 +108,10 @@ Agent：回到交互界面，请重试。
 如果需要在底层自动重试，可以这样扩展：
 
 ```python
-def llm_chat(messages, tools=None, temperature=None) -> NormalizedResult:
+def llm_chat(messages, tools=None, temperature=None, timeout=None) -> NormalizedResult:
     for attempt in range(3):
         try:
-            return get_llm_adapter().chat(messages, tools, temperature)
+            return get_llm_adapter().chat(messages, tools, temperature, timeout)
         except Exception as e:
             if attempt == 2:  # 最后一次尝试也失败
                 return NormalizedResult(content=None, error=e)
@@ -133,3 +133,105 @@ class LLMTimeoutError(LLMError): pass
 ```
 
 然后在 `llm_chat()` 里把不同来源的异常转换成统一类型，上层判断更精确。
+
+---
+
+## 7. Timeout 参数设计
+
+### 参数传递链路
+
+```
+compact_context / chat_loop / prompt 模式
+  → llm.llm_chat(messages, tools, temperature, timeout)
+      → LLMAdapter.chat(messages, tools, temperature, timeout)
+          → OpenAIAdapter / AnthropicAdapter
+              → 实际 HTTP 请求 timeout
+```
+
+### 层级说明
+
+| 层级 | 参数名 | 作用 |
+|------|--------|------|
+| `llm_chat()` | `timeout: int \| None` | 应用层传入，透传给 adapter |
+| `LLMAdapter.chat()` | `timeout: int \| None` | 抽象方法签名，所有 adapter 实现 |
+| `OpenAIAdapter` | `timeout=eff_timeout` | 直接作为 `timeout` 参数传给 HTTP client |
+| `AnthropicAdapter` | `timeout=eff_timeout` | 直接作为 `timeout` 参数传给 HTTP client |
+
+### 生效规则
+
+```
+传入 timeout → 用传入值
+未传 timeout（None）→ fallback 到 LLM_TIMEOUT() → 读 .env 的 LLM_TIMEOUT → 硬编码默认 30s
+```
+
+### 各调用方超时设置
+
+| 调用场景 | timeout 参数 | 实际超时 |
+|---------|-------------|---------|
+| chat_loop（交互模式） | 不传（None） | 30s（.env 默认） |
+| prompt 模式（`-p`） | 不传（None） | 30s（.env 默认） |
+| compact_context（压缩） | 显式传 `120` | **120s**（防止大上下文超時） |
+
+**设计理由**：正常对话响应快，30s 足够；compact 涉及大段历史 JSON 压缩，容易触及 30s 上限，扩为 120s。
+
+---
+
+## 8. Temperature 参数设计
+
+### `LLM_TEMPERATURE()` 行为
+
+```python
+def LLM_TEMPERATURE():
+    val = os.environ.get("LLM_TEMPERATURE")
+    return float(val) if val is not None else None   # 未配置时返回 None，不再默认 0.0
+```
+
+| .env 配置 | `LLM_TEMPERATURE()` 返回 | 效果 |
+|-----------|--------------------------|------|
+| 未配置 | `None` | 不传 temperature 参数，API 使用自己默认 |
+| `LLM_TEMPERATURE=0.7` | `0.7` | 传 `temperature=0.7` |
+| `LLM_TEMPERATURE=0.0` | `0.0` | 传 `temperature=0.0`，确定性输出 |
+
+### adapter 层处理逻辑
+
+```python
+eff_temp = temperature if temperature is not None else LLM_TEMPERATURE()
+if eff_temp is not None:
+    params["temperature"] = eff_temp   # 只在有值时传，None 时不传参
+```
+
+**效果**：
+- 正常 prompt（不传 temperature）且 .env 未配置 → API 决定默认（通常 0.7~1.0）
+- 正常 prompt（不传 temperature）且 .env 配置 `LLM_TEMPERATURE=0.7` → 传 `0.7`
+- compact（显式传 `temperature=0`）→ 强制 `0.0`，摘要结果确定
+
+### Temperature 传递链路
+
+```
+compact_context → llm.llm_chat(..., temperature=0)
+                      → adapter.chat(..., temperature=0)
+                          → HTTP 请求带 "temperature": 0.0
+
+chat_loop / prompt → llm.llm_chat(messages, tools=TOOLS)
+                        → adapter.chat(..., temperature=None)
+                            → LLM_TEMPERATURE() → .env 或 None
+                                → eff_temp is not None? 是 → 带温度参数
+                                → eff_temp is None? → 不传 temperature，API 默认
+```
+
+---
+
+## 9. 相关文件
+
+| 文件 | 关键符号 |
+|------|---------|
+| `llm.py:46` | `LLM_TEMPERATURE()` — 未配置返回 `None` |
+| `llm.py:52` | `MODEL_CONTEXT_WINDOWS` — 模型上下文窗口映射表 |
+| `llm.py:80` | `LLM_CONTEXT_WINDOW()` — 优先 .env > 映射表 > 默认 6000 |
+| `llm.py:208` | `LLMAdapter.chat()` 抽象方法签名（含 timeout） |
+| `llm.py:291` | `OpenAIAdapter.chat()` 实现 |
+| `llm.py:350` | `AnthropicAdapter.chat()` 实现 |
+| `llm.py:429` | `llm_chat()` 统一入口（含 timeout 透传） |
+| `main.py:374` | compact 调用：`llm.llm_chat(..., temperature=0, timeout=120)` |
+| `main.py:541` | chat_loop 调用：`llm.llm_chat(messages, tools=TOOLS)` |
+| `main.py:654` | prompt 模式调用：`llm.llm_chat(messages, tools=TOOLS)` |
