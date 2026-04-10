@@ -1,5 +1,5 @@
 {
-  "saved_at": "2026-04-10 14:18:59",
+  "saved_at": "2026-04-10 15:01:03",
   "provider": "anthropic",
   "description": "手动保存的对话上下文",
   "messages": [
@@ -16,7 +16,7 @@
       "content": [
         {
           "type": "tool_use",
-          "id": "call_function_vbvnmxff4f9k_1",
+          "id": "call_function_ih4zrxp9ra5i_1",
           "name": "skill_calc",
           "input": {
             "args": "2+3"
@@ -29,7 +29,7 @@
       "content": [
         {
           "type": "tool_result",
-          "tool_use_id": "call_function_vbvnmxff4f9k_1",
+          "tool_use_id": "call_function_ih4zrxp9ra5i_1",
           "content": "结果：5\n"
         }
       ]

@@ -1,5 +1,5 @@
 {
-  "saved_at": "2026-04-10 14:19:23",
+  "saved_at": "2026-04-10 15:01:27",
   "provider": "openai",
   "description": "手动保存的对话上下文",
   "messages": [
@@ -16,7 +16,7 @@
       "role": "assistant",
       "tool_calls": [
         {
-          "id": "call_00_jXj2NbUaFQpZVsDf9bNBtJmL",
+          "id": "call_00_hNqgoiOLHZjFuJAuGTc7iNSC",
           "function": {
             "arguments": "{\"args\": \"2+3\"}",
             "name": "skill_calc"
@@ -28,7 +28,7 @@
     },
     {
       "role": "tool",
-      "tool_call_id": "call_00_jXj2NbUaFQpZVsDf9bNBtJmL",
+      "tool_call_id": "call_00_hNqgoiOLHZjFuJAuGTc7iNSC",
       "name": "skill_calc",
       "content": "结果：5\n"
     },

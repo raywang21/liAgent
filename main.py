@@ -372,6 +372,12 @@ def compact_context(messages: list, force: bool = False):
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
     result = llm.llm_chat([{"role": "user", "content": compact_prompt}], temperature=0, timeout=120)
+    if result.error is not None:
+        print(f"[compact] 压缩失败：{type(result.error).__name__}: {result.error}")
+        return system_msgs + history
+    if result.content is None:
+        print(f"[compact] 压缩失败：content is None（API 无返回）")
+        return system_msgs + history
     compressed = [{"role": "assistant", "content": f"【历史对话摘要】{result.content}"}]
     return system_msgs + compressed
 
@@ -554,6 +560,7 @@ def chat_loop(init_messages: list = None):
 
         messages = compact_context(messages)
         messages.append({"role": "user", "content": user_input})
+        turn_start_len = len(messages)  # 记录本轮开始位置，用于错误回滚
 
         while True:
             result = llm.llm_chat(messages, tools=TOOLS)
@@ -564,7 +571,7 @@ def chat_loop(init_messages: list = None):
                 if hint:
                     print(f"Agent：💡 {hint}")
                 print("Agent：回到交互界面，请重试。")
-                messages.pop()  # 弹掉刚才追加的 user message
+                messages = messages[:turn_start_len]  # 截断到本轮开始，丢弃所有中间状态
                 break
             messages, reply = process_result(messages, result)
             if reply is not None:
