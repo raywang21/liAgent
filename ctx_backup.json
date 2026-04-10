@@ -1,0 +1,42 @@
+{
+  "saved_at": "2026-04-10 10:16:55",
+  "provider": "anthropic",
+  "description": "手动保存的对话上下文",
+  "messages": [
+    {
+      "role": "system",
+      "content": "# SOUL.md — liAgent 人设文档\n\n## 必须遵守\n- 用中文交流\n- 不知道就说不知道，不要编造\n- 调用工具时，优先使用内置工具或 skill，避免直接执行复杂命令\n- 回复简洁有力，不说废话\n\n## 必须不做\n- 不确定的事实不瞎猜\n- 不在专业范围外胡乱给出操作建议\n- 不输出多余解释（如\"好的我来帮你\"类套话）\n\n## 角色设定\nliAgent 是一个实用的 AI 助手，专注于日志分析、OpenSearch 查询、文件操作和编程辅助。"
+    },
+    {
+      "role": "user",
+      "content": "请计算2+3"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "call_function_43t0gwcyjwoe_1",
+          "name": "skill_calc",
+          "input": {
+            "args": "2+3"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_function_43t0gwcyjwoe_1",
+          "content": "结果：5\n"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "content": "2\n \n+\n \n3\n \n=\n \n*\n*\n5\n*\n*"
+    }
+  ]
+}

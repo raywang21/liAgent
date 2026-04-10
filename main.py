@@ -354,7 +354,7 @@ def compact_context(messages: list):
     system_msgs = [m for m in messages if m.get("role") == "system"]
     history = [m for m in messages if m.get("role") != "system"]
     history_json = json.dumps(history, ensure_ascii=False)
-    if len(history_json) <= 100:
+    if len(history_json) <= 100000:
         return system_msgs + history
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
@@ -389,6 +389,7 @@ def cmd_savecontext(messages: list, filepath: str = None) -> str:
     import time
     if not filepath:
         filepath = f"context_{time.strftime('%Y%m%d_%H%M%S')}.json"
+    filepath = os.path.abspath(filepath)  # 统一按执行目录解析
     payload = {
         "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "provider": llm.LLM_PROVIDER(),
@@ -408,6 +409,7 @@ def cmd_savecontext(messages: list, filepath: str = None) -> str:
 
 def cmd_loadcontext(filepath: str) -> list | None:
     """从 JSON 加载 messages，校验 Provider 是否匹配"""
+    filepath = os.path.abspath(filepath)  # 统一按执行目录解析
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             payload = json.load(f)
@@ -455,7 +457,7 @@ def process_result(messages: list, result: llm.NormalizedResult) -> tuple[list, 
 # ============================================================================
 # 对话主循环
 # ============================================================================
-def chat_loop():
+def chat_loop(init_messages: list = None):
     print("=== 极简Agent启动成功，输入/quit退出, 输入/compact压缩上下文, 输入/clear清空上下文 ===")
     print("正在加载 skills...")
     loaded_skills = load_skills()
@@ -465,9 +467,9 @@ def chat_loop():
     else:
         print("⚠️  未加载任何 skills（skills/ 目录为空或格式不对）")
 
-    messages = []
+    messages = init_messages if init_messages is not None else []
     sys_msg = make_system_message()
-    if sys_msg:
+    if sys_msg and not messages:
         messages.append(sys_msg)
 
     while True:
@@ -527,6 +529,10 @@ if __name__ == "__main__":
                         help="指定 SOUL.md 文件路径（替代默认的 ./SOUL.md）")
     parser.add_argument("--env", "-e", type=str, default=None,
                         help="指定 .env 文件路径（替代默认的 ./env）")
+    parser.add_argument("--savecontext", type=str, default=None,
+                        help="LLM 处理完当前提示词后，将上下文保存到指定 JSON 文件")
+    parser.add_argument("--loadcontext", type=str, default=None,
+                        help="在 LLM 处理之前，从指定 JSON 文件覆盖式加载上下文")
     args = parser.parse_args()
 
     # 重新加载指定的 .env 文件（覆盖默认 .env）
@@ -542,6 +548,16 @@ if __name__ == "__main__":
     EFF_SOUL_PATH = args.soul
     if EFF_SOUL_PATH:
         print(f"[info] 使用自定义 SOUL 文件: {EFF_SOUL_PATH}")
+
+    # --loadcontext：在一切开始前从文件覆盖式加载上下文
+    init_messages = []
+    if args.loadcontext:
+        loaded = cmd_loadcontext(args.loadcontext)
+        if loaded is not None:
+            init_messages = loaded
+        else:
+            # Provider 不匹配或加载失败时以空上下文继续
+            print("[warn] loadcontext 失败，继续以空上下文启动")
 
     loaded_skills = load_skills()
     register_skill_tools()
@@ -583,9 +599,9 @@ if __name__ == "__main__":
 
     if args.prompt:
         print(f"[prompt] {args.prompt}")
-        messages = []
+        messages = init_messages if init_messages else []
         sys_msg = make_system_message()
-        if sys_msg:
+        if sys_msg and not messages:
             messages.append(sys_msg)
         messages.append({"role": "user", "content": args.prompt})
         try:
@@ -597,6 +613,8 @@ if __name__ == "__main__":
                     break
         except Exception as e:
             print(f"❌ LLM 调用失败: {e}")
+        if args.savecontext:
+            cmd_savecontext(messages, args.savecontext)
         exit(0)
 
-    chat_loop()
+    chat_loop(init_messages if init_messages else None)

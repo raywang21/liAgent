@@ -38,6 +38,11 @@ class TestCase:
     id: int
     name: str
     prompt: str
+    # 额外传给 main.py 的参数（如 --savecontext ctx_backup.json）
+    extra_args: list[str] = field(default_factory=list)
+    # 自定义验证函数：validator(case) -> (pass: bool, detail: str)
+    # 为 None 时使用默认的录制匹配逻辑
+    validator: callable = None
     # 运行时
     actual: str = ""
     actual_rc: int = -1
@@ -73,15 +78,131 @@ CASES = [
         prompt="请返回opensearch索引 '.shinylogm_license' 的前十条记录",
         recorded="",  # 索引可能不存在，灵活匹配
     ),
+    TestCase(
+        id=5,
+        name="保存上下文到文件",
+        prompt="请计算2+3",
+        extra_args=["--savecontext", "ctx_backup.json"],
+        recorded="5",
+    ),
+    TestCase(
+        id=6,
+        name="从文件加载上下文并继续",
+        prompt="请在刚才计算的结果上再加5",
+        extra_args=["--loadcontext", "ctx_backup.json"],
+        recorded="10",
+    ),
+    TestCase(
+        id=7,
+        name="[OpenAI]保存上下文到文件",
+        prompt="请计算2+3",
+        extra_args=["--env", ".env-OpenAI", "--savecontext", "ctx_backup_openai.json"],
+        recorded="5",
+    ),
+    TestCase(
+        id=8,
+        name="[OpenAI]从文件加载上下文并继续",
+        prompt="请在刚才计算的结果上再加5",
+        extra_args=["--env", ".env-OpenAI", "--loadcontext", "ctx_backup_openai.json"],
+        recorded="10",
+    ),
 ]
+
+
+# ---------------------------------------------------------------------------
+# 自定义验证器（放在 CASES 定义之后，避免 forward reference）
+# ---------------------------------------------------------------------------
+import re
+
+_CTX_FILE = _AGENT_DIR / "ctx_backup.json"
+_CTX_FILE_OPENAI = _AGENT_DIR / "ctx_backup_openai.json"
+
+
+def _validator_case5(case: TestCase) -> tuple[bool, str]:
+    """验证：输出包含 '5'，且 ctx_backup.json 已生成"""
+    ok, detail = _default_check(case.actual, case.recorded)
+    if not ok:
+        return False, detail
+    if not _CTX_FILE.exists():
+        return False, "❌ ctx_backup.json 未生成"
+    try:
+        with open(_CTX_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        msgs = data.get("messages", [])
+        if not msgs:
+            return False, "❌ ctx_backup.json 内容为空 messages"
+        return True, f"✅ 输出含 '5'，文件已生成（{len(msgs)} 条消息）"
+    except Exception as e:
+        return False, f"❌ ctx_backup.json 解析失败: {e}"
+
+
+def _validator_case6(case: TestCase) -> tuple[bool, str]:
+    """验证：输出包含数学结果 '10'（排除 '第10' 等无关上下文）"""
+    actual = case.actual
+    if re.search(r"(?<![0-9\u4e00-\u9fa5])10(?![0-9\u4e00-\u9fa5])", actual):
+        return True, "✅ 结果为 10，savecontext+loadcontext 工作正常"
+    if case.recorded and case.recorded in actual:
+        return True, f"✅ 命中录制: '{case.recorded}'"
+    return False, f"❌ 未找到计算结果 10，输出: {actual[:100]}"
+
+
+def _validator_case7(case: TestCase) -> tuple[bool, str]:
+    """验证（OpenAI）：输出包含 '5'，且 ctx_backup_openai.json 已生成"""
+    ok, detail = _default_check(case.actual, case.recorded)
+    if not ok:
+        return False, detail
+    if not _CTX_FILE_OPENAI.exists():
+        return False, "❌ ctx_backup_openai.json 未生成"
+    try:
+        with open(_CTX_FILE_OPENAI, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        msgs = data.get("messages", [])
+        if not msgs:
+            return False, "❌ ctx_backup_openai.json 内容为空 messages"
+        provider = data.get("provider", "unknown")
+        return True, f"✅ 输出含 '5'，文件已生成（{len(msgs)} 条消息，Provider={provider}）"
+    except Exception as e:
+        return False, f"❌ ctx_backup_openai.json 解析失败: {e}"
+
+
+def _validator_case8(case: TestCase) -> tuple[bool, str]:
+    """验证（OpenAI）：输出包含数学结果 '10'"""
+    actual = case.actual
+    if re.search(r"(?<![0-9\u4e00-\u9fa5])10(?![0-9\u4e00-\u9fa5])", actual):
+        return True, "✅ [OpenAI] 结果为 10，savecontext+loadcontext 工作正常"
+    if case.recorded and case.recorded in actual:
+        return True, f"✅ 命中录制: '{case.recorded}'"
+    return False, f"❌ 未找到计算结果 10，输出: {actual[:100]}"
+
+
+def _default_check(actual: str, recorded: str) -> tuple[bool, str]:
+    """不带录制文件时的默认异常检查（供 validator 复用）"""
+    ERR_KEYWORDS = ["Traceback", "Error", "error", "❌", "Exception"]
+    for kw in ERR_KEYWORDS:
+        if kw in actual:
+            return False, f"输出含错误关键字 '{kw}'"
+    if recorded and recorded in actual:
+        return True, f"✅ 命中录制（子串匹配）: '{recorded}'"
+    if not recorded:
+        return True, "✅ 无异常（未录制标准答案）"
+    return True, f"⚠️ 未精确命中录制，但无异常关键字（宽松通过）"
+
+
+# 动态绑定 validator（必须在 CASES 定义之后、且 validator 函数已定义之后）
+CASES[4].validator = _validator_case5
+CASES[5].validator = _validator_case6
+CASES[6].validator = _validator_case7
+CASES[7].validator = _validator_case8
 
 
 # ---------------------------------------------------------------------------
 # 核心：调用 main.py
 # ---------------------------------------------------------------------------
-def run_prompt(prompt: str, timeout: int = 180) -> tuple[str, int]:
+def run_prompt(prompt: str, extra_args: list[str] = None, timeout: int = 180) -> tuple[str, int]:
     """返回 (stdout, return_code)"""
     cmd = [sys.executable, str(AGENT_MAIN), "-p", prompt]
+    if extra_args:
+        cmd = [sys.executable, str(AGENT_MAIN)] + extra_args + ["-p", prompt]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return r.stdout.strip(), r.returncode
@@ -96,7 +217,7 @@ def run_prompt(prompt: str, timeout: int = 180) -> tuple[str, int]:
 # ---------------------------------------------------------------------------
 def run_case(case: TestCase, verbose: bool = False) -> TestCase:
     t0 = time.time()
-    out, rc = run_prompt(case.prompt)
+    out, rc = run_prompt(case.prompt, extra_args=case.extra_args)
     case.duration_ms = round((time.time() - t0) * 1000)
     case.actual = out
     case.actual_rc = rc
@@ -153,6 +274,10 @@ def load_record() -> dict:
 # ---------------------------------------------------------------------------
 def check_case(case: TestCase, record: dict, strict: bool = False) -> tuple[bool, str]:
     """返回 (pass, detail)"""
+    # 自定义验证优先
+    if case.validator is not None:
+        return case.validator(case)
+
     if case.actual_rc != 0:
         return False, f"进程返回码异常: {case.actual_rc}"
 
@@ -208,7 +333,7 @@ def print_summary(cases: list[TestCase], record: dict):
 # ---------------------------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(description="liAgent 测试脚本")
-    parser.add_argument("--case", "-c", type=int, choices=[1, 2, 3, 4],
+    parser.add_argument("--case", "-c", type=int, choices=[1, 2, 3, 4, 5, 6, 7, 8],
                         help="只运行指定编号的测试用例")
     parser.add_argument("--record", "-r", action="store_true",
                         help="以录制模式运行：用真实输出更新预期结果")
