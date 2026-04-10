@@ -550,14 +550,14 @@ if __name__ == "__main__":
         print(f"[info] 使用自定义 SOUL 文件: {EFF_SOUL_PATH}")
 
     # --loadcontext：在一切开始前从文件覆盖式加载上下文
-    init_messages = []
+    init_messages = None
     if args.loadcontext:
         loaded = cmd_loadcontext(args.loadcontext)
         if loaded is not None:
             init_messages = loaded
         else:
-            # Provider 不匹配或加载失败时以空上下文继续
-            print("[warn] loadcontext 失败，继续以空上下文启动")
+            # Provider 不匹配或加载失败时，保持当前上下文不变
+            print("[warn] loadcontext 失败，当前上下文保持不变")
 
     loaded_skills = load_skills()
     register_skill_tools()
@@ -617,4 +617,4 @@ if __name__ == "__main__":
             cmd_savecontext(messages, args.savecontext)
         exit(0)
 
-    chat_loop(init_messages if init_messages else None)
+    chat_loop(init_messages)
