@@ -199,6 +199,10 @@ class LLMAdapter(ABC):
                     parts.append(b.get("text", ""))
                 elif b.get("type") == "tool_use":
                     parts.append(f"[tool_use:{b.get('name', '')}]")
+                elif b.get("type") == "tool_result":
+                    tool_content = b.get("content", "")
+                    snippet = tool_content[:40] if isinstance(tool_content, str) else str(tool_content)[:40]
+                    parts.append(f"[tool_result:{snippet}]")
         raw = " ".join(parts)
         return raw[:80].replace("\n", " ") + ("..." if len(raw) > 80 else "")
 
