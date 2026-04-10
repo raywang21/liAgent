@@ -47,6 +47,50 @@ def LLM_TEMPERATURE(): return float(os.environ.get("LLM_TEMPERATURE", "0.0"))
 def LLM_TIMEOUT(): return int(os.environ.get("LLM_TIMEOUT", "30"))
 
 # ============================================================================
+# Model → Context Window 映射表（单位：token）
+# ============================================================================
+MODEL_CONTEXT_WINDOWS = {
+    # OpenAI
+    "gpt-4o": 128000,
+    "gpt-4o-mini": 128000,
+    "gpt-4-turbo": 128000,
+    "gpt-4": 8192,
+    "gpt-3.5-turbo": 16385,
+    # Anthropic
+    "claude-3-5-sonnet": 200000,
+    "claude-3-5-haiku": 200000,
+    "claude-3-opus": 200000,
+    "claude-3-sonnet": 200000,
+    "claude-3-haiku": 200000,
+    # MiniMax
+    "MiniMax-M2.7": 128000,
+    "MiniMax-M2.1": 128000,
+    "MiniMax-M1": 128000,
+    # DeepSeek
+    "deepseek-chat": 64000,
+    "deepseek-coder": 128000,
+    # 通义
+    "qwen-plus": 32768,
+    "qwen-turbo": 8192,
+    # 硅基流动等兼容 OpenAI 格式
+    "Pro/deepseek-ai/DeepSeek-V3": 64000,
+    "Pro/deepseek-ai/DeepSeek-R1": 64000,
+}
+
+def LLM_CONTEXT_WINDOW():
+    """
+    获取当前模型的上下文窗口大小（token）。
+    优先级：环境变量 LLM_CONTEXT_WINDOW > 硬编码映射表 > 默认保守值 6000。
+    """
+    # 显式配置优先
+    override = os.environ.get("LLM_CONTEXT_WINDOW")
+    if override:
+        return int(override)
+    # 映射表次之
+    model = LLM_MODEL()
+    return MODEL_CONTEXT_WINDOWS.get(model, 6000)
+
+# ============================================================================
 # 统一返回值结构
 # ============================================================================
 

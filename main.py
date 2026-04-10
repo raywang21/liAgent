@@ -349,13 +349,26 @@ def _normalize_text(text: str) -> str:
     return text.strip()
 
 
-def compact_context(messages: list):
+def compact_context(messages: list, force: bool = False):
+    """
+    压缩对话历史，保留 system 消息，将非 system 消息压缩为一条摘要。
+
+    force=False（默认）：阈值触发， history JSON 超过 context 70% 才压缩
+    force=True：跳过阈值检查，强制压缩（手动 /compact 或 --compact 用）
+    """
     adapter = llm.get_llm_adapter()
     system_msgs = [m for m in messages if m.get("role") == "system"]
     history = [m for m in messages if m.get("role") != "system"]
     history_json = json.dumps(history, ensure_ascii=False)
-    if len(history_json) <= 100000:
-        return system_msgs + history
+
+    if not force:
+        context_window = llm.LLM_CONTEXT_WINDOW()
+        buffer_tokens = 3000
+        threshold_ratio = 0.70
+        chars_per_token = 3.5
+        threshold_chars = int((context_window - buffer_tokens) * chars_per_token * threshold_ratio)
+        if len(history_json) <= threshold_chars:
+            return system_msgs + history
 
     compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
     result = llm.llm_chat([{"role": "user", "content": compact_prompt}])
@@ -495,7 +508,7 @@ def chat_loop(init_messages: list = None):
             print("Agent：再见！")
             break
         if user_input == "/compact":
-            messages = compact_context(messages)
+            messages = compact_context(messages, force=True)
             print("Agent：上下文压缩完成！")
             continue
         if user_input == "/clear":
@@ -562,6 +575,8 @@ if __name__ == "__main__":
                         help="LLM 处理完当前提示词后，将上下文保存到指定 JSON 文件")
     parser.add_argument("--loadcontext", type=str, default=None,
                         help="在 LLM 处理之前，从指定 JSON 文件覆盖式加载上下文")
+    parser.add_argument("--compact", action="store_true",
+                        help="强制压缩上下文（跳过阈值检查，在 --loadcontext 之后执行）")
     args = parser.parse_args()
 
     # 重新加载指定的 .env 文件（覆盖默认 .env）
@@ -632,6 +647,8 @@ if __name__ == "__main__":
         sys_msg = make_system_message()
         if sys_msg and not messages:
             messages.append(sys_msg)
+        if args.compact:
+            messages = compact_context(messages, force=True)
         messages.append({"role": "user", "content": args.prompt})
         while True:
             result = llm.llm_chat(messages, tools=TOOLS)

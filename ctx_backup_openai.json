@@ -1,5 +1,5 @@
 {
-  "saved_at": "2026-04-10 11:00:18",
+  "saved_at": "2026-04-10 13:31:21",
   "provider": "openai",
   "description": "手动保存的对话上下文",
   "messages": [
@@ -12,11 +12,11 @@
       "content": "请计算2+3"
     },
     {
-      "content": "我来帮你计算 2+3。",
+      "content": "",
       "role": "assistant",
       "tool_calls": [
         {
-          "id": "call_00_QnsvIKQChzQtIdWILH0YuaOW",
+          "id": "call_00_q1Gj6yRjsDKAUuNOeQL2uIdq",
           "function": {
             "arguments": "{\"args\": \"2+3\"}",
             "name": "skill_calc"
@@ -28,13 +28,13 @@
     },
     {
       "role": "tool",
-      "tool_call_id": "call_00_QnsvIKQChzQtIdWILH0YuaOW",
+      "tool_call_id": "call_00_q1Gj6yRjsDKAUuNOeQL2uIdq",
       "name": "skill_calc",
       "content": "结果：5\n"
     },
     {
       "role": "assistant",
-      "content": "2 + 3 = 5"
+      "content": "2+3=5"
     }
   ]
 }
