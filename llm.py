@@ -66,11 +66,13 @@ class NormalizedResult:
     - tool_calls: 统一结构的工具调用列表
     - stop_reason: stop 原因（end_turn / stop_sequence 等）
     - raw:        原始响应对象（保留给调试用）
+    - error:      异常对象（始终为 Exception 或 None）
     """
     content: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
     stop_reason: str | None = None
     raw: Any = None
+    error: Exception | None = None
 
 
 # ============================================================================
@@ -376,5 +378,8 @@ def get_llm_adapter() -> LLMAdapter:
 
 def llm_chat(messages: list, tools: list | None = None,
               temperature: float | None = None) -> NormalizedResult:
-    """统一对话接口，屏蔽 OpenAI / Anthropic 格式差异"""
-    return get_llm_adapter().chat(messages, tools, temperature)
+    """统一对话接口，屏蔽 OpenAI / Anthropic 格式差异。异常不抛，返回 NormalizedResult(error=...)"""
+    try:
+        return get_llm_adapter().chat(messages, tools, temperature)
+    except Exception as e:
+        return NormalizedResult(content=None, error=e)

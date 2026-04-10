@@ -426,6 +426,23 @@ def cmd_loadcontext(filepath: str) -> list | None:
     return messages
 
 
+def _api_error_hint(err_str: str) -> str:
+    """根据错误信息返回用户友好的提示"""
+    if "520" in err_str or "500" in err_str:
+        return "LLM 服务端（API Provider）偶发不稳定，可稍后重试。"
+    if "401" in err_str or "unauthorized" in err_str.lower():
+        return "API 认证失败，请检查 API Key 配置是否正确。"
+    if "403" in err_str:
+        return "API 无权限访问，请确认账户状态或配额。"
+    if "429" in err_str or "rate_limit" in err_str.lower():
+        return "请求频率超限，请稍后重试或降低调用频率。"
+    if "timeout" in err_str.lower():
+        return "请求超时，可尝试简化请求或检查网络状况。"
+    if "connection" in err_str.lower() or "network" in err_str.lower():
+        return "网络连接异常，请检查网络后重试。"
+    return ""
+
+
 # ============================================================================
 # LLM 工具调用处理（chat_loop 和 args.prompt 共用）
 # ============================================================================
@@ -509,9 +526,21 @@ def chat_loop(init_messages: list = None):
 
         while True:
             result = llm.llm_chat(messages, tools=TOOLS)
+            if result.error is not None:
+                err = result.error
+                hint = _api_error_hint(str(err))
+                print(f"Agent：❌ {type(err).__name__}：{err}")
+                if hint:
+                    print(f"Agent：💡 {hint}")
+                print("Agent：回到交互界面，请重试。")
+                messages.pop()  # 弹掉刚才追加的 user message
+                break
             messages, reply = process_result(messages, result)
             if reply is not None:
                 break
+
+        if result.error is not None:
+            continue
 
         print(f"Agent：{_normalize_text(reply)}")
 
@@ -604,15 +633,19 @@ if __name__ == "__main__":
         if sys_msg and not messages:
             messages.append(sys_msg)
         messages.append({"role": "user", "content": args.prompt})
-        try:
-            while True:
-                result = llm.llm_chat(messages, tools=TOOLS)
-                messages, reply = process_result(messages, result)
-                if reply is not None:
-                    print(f"[reply] {_normalize_text(reply)}")
-                    break
-        except Exception as e:
-            print(f"❌ LLM 调用失败: {e}")
+        while True:
+            result = llm.llm_chat(messages, tools=TOOLS)
+            if result.error is not None:
+                err = result.error
+                hint = _api_error_hint(str(err))
+                print(f"❌ {type(err).__name__}：{err}")
+                if hint:
+                    print(f"💡 {hint}")
+                break
+            messages, reply = process_result(messages, result)
+            if reply is not None:
+                print(f"[reply] {_normalize_text(reply)}")
+                break
         if args.savecontext:
             cmd_savecontext(messages, args.savecontext)
         exit(0)
