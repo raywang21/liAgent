@@ -87,15 +87,25 @@ def query_long_memory(query: str, top_k=2) -> str:
 # ============================================================================
 def read_file(file_path: str) -> str:
     """读取本地文件内容"""
-    with open(file_path, "r", encoding="utf-8") as f:
-        return f.read()
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return f"文件不存在：{file_path}"
+    except PermissionError:
+        return f"无权限读取：{file_path}"
 
 
 def write_file(file_path: str, content: str) -> str:
     """写入内容到本地文件"""
-    with open(file_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    return f"文件写入成功，路径：{file_path}"
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return f"文件写入成功，路径：{file_path}"
+    except PermissionError:
+        return f"无权限写入：{file_path}"
+    except OSError as e:
+        return f"写入失败：{e}"
 
 
 def shell_exec(command: str) -> str:
@@ -339,6 +349,12 @@ def make_system_message(soul_path: str = None) -> dict | None:
     )
 
 
+def _strip_surrogates(text: str) -> str:
+    """移除 Unicode 非法代理码点（U+D800..U+DFFF），防止 SDK 编码时报 surrogates not allowed"""
+    import re
+    return re.sub(r'[\ud800-\udfff]', '', text)
+
+
 def _normalize_text(text: str) -> str:
     if not text:
         return ""
@@ -473,7 +489,7 @@ def process_result(messages: list, result: llm.NormalizedResult) -> tuple[list, 
     """
     if not result.tool_calls:
         reply = result.content
-        messages.append({"role": "assistant", "content": reply})
+        messages.append({"role": "assistant", "content": _strip_surrogates(reply) if reply else reply})
         return messages, reply
 
     adapter = llm.get_llm_adapter()
@@ -485,7 +501,7 @@ def process_result(messages: list, result: llm.NormalizedResult) -> tuple[list, 
         t_result = TOOL_MAP[tc.name](**args)
         print(f"[tool] {tc.name}: {args}")
         print(f"[tool result] {t_result[:200] if t_result else '(empty)'}")
-        results[tc.id] = t_result
+        results[tc.id] = _strip_surrogates(t_result) if t_result else t_result
 
     adapter.append_tool_results(messages, result.tool_calls, results)
     return messages, None
@@ -560,11 +576,22 @@ def chat_loop(init_messages: list = None):
             continue
 
         messages = compact_context(messages)
-        messages.append({"role": "user", "content": user_input})
+        messages.append({"role": "user", "content": _strip_surrogates(user_input)})
         turn_start_len = len(messages)  # 记录本轮开始位置，用于错误回滚
 
         while True:
-            result = llm.llm_chat(messages, tools=TOOLS)
+            try:
+                result = llm.llm_chat(messages, tools=TOOLS)
+            except UnicodeEncodeError as e:
+                err = e
+                hint = _api_error_hint(str(err))
+                print(f"Agent：❌ {type(err).__name__}：{err}")
+                print(f"[traceback]\n{traceback.format_exception(type(err), err, err.__traceback__)}")
+                if hint:
+                    print(f"Agent：💡 {hint}")
+                print("Agent：回到交互界面，请重试。")
+                messages = messages[:turn_start_len]
+                break
             if result.error is not None:
                 err = result.error
                 hint = _api_error_hint(str(err))
@@ -676,9 +703,18 @@ if __name__ == "__main__":
             messages.append(sys_msg)
         if args.compact:
             messages = compact_context(messages, force=True)
-        messages.append({"role": "user", "content": args.prompt})
+        messages.append({"role": "user", "content": _strip_surrogates(args.prompt)})
         while True:
-            result = llm.llm_chat(messages, tools=TOOLS)
+            try:
+                result = llm.llm_chat(messages, tools=TOOLS)
+            except UnicodeEncodeError as e:
+                err = e
+                hint = _api_error_hint(str(err))
+                print(f"❌ {type(err).__name__}：{err}")
+                print(f"[traceback]\n{traceback.format_exception(type(err), err, err.__traceback__)}")
+                if hint:
+                    print(f"💡 {hint}")
+                break
             if result.error is not None:
                 err = result.error
                 hint = _api_error_hint(str(err))
