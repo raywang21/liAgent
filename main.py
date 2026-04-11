@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import traceback
 import yaml
 
 import numpy as np
@@ -568,6 +569,7 @@ def chat_loop(init_messages: list = None):
                 err = result.error
                 hint = _api_error_hint(str(err))
                 print(f"Agent：❌ {type(err).__name__}：{err}")
+                print(f"[traceback]\n{traceback.format_exception(type(err), err, err.__traceback__)}")
                 if hint:
                     print(f"Agent：💡 {hint}")
                 print("Agent：回到交互界面，请重试。")
@@ -681,6 +683,7 @@ if __name__ == "__main__":
                 err = result.error
                 hint = _api_error_hint(str(err))
                 print(f"❌ {type(err).__name__}：{err}")
+                print(f"[traceback]\n{traceback.format_exception(type(err), err, err.__traceback__)}")
                 if hint:
                     print(f"💡 {hint}")
                 break
