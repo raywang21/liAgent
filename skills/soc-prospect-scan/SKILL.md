@@ -45,36 +45,36 @@ www.example.com     → example.com
 
 ```bash
 # 1. 邮件安全
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_email_security.sh <domain>
+bash scripts/check_email_security.sh <domain>
 其中，MTA-STS 检测（邮件传输层 TLS 强制策略，无需API Key）
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_mta_sts.sh <domain>
+bash scripts/check_mta_sts.sh <domain>
 
 # 2. Web安全
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_https_security.sh <domain>
+bash scripts/check_https_security.sh <domain>
 
 # 3. 端口暴露（Censys，需显式传入 API Key）
 CENSYS_API_KEY="censys_JD8aB75F_8TnsMcRBnryt6o7aV8wdjBDw" \
-  bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/scan_ports.sh <domain>
+  bash scripts/scan_ports.sh <domain>
 
 # 4. 域名抢注检测
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_typosquatting.sh <domain>
+bash scripts/check_typosquatting.sh <domain>
 
 # 5. CVE情报（NVD数据库，无需API Key）
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_cve.sh <domain>
+bash scripts/check_cve.sh <domain>
 
 # 6. 云存储桶枚举（OSS / S3 / Azure Blob / GCS，无需API Key）
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_cloud_storage.sh <domain>
+bash scripts/check_cloud_storage.sh <domain>
 
 # 7. MTA-STS 检测（邮件传输层 TLS 强制策略，无需API Key）
-bash ~/.openclaw/workspace/skills/dmarc-check/scripts/check_mta_sts.sh <domain>
+bash scripts/check_mta_sts.sh <domain>
 
 # 8. 全IP DNSBL（对所有公网IP查 Spamhaus/SpamCop/SORBS/Barracuda）
 # 从 scan_ports.sh 输出中提取所有IP，然后：
 echo "$port_json" | python3 -c "import sys,json; [print(p['ip']) for p in json.load(sys.stdin).get('all_ports_found',[])]" | \
-  sort -u | bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_all_ip_dnsbl.sh
+  sort -u | bash scripts/check_all_ip_dnsbl.sh
 
 # 9. 云服务商/CDN识别（ipinfo.io 免费50k/月 + HTTP Header指纹，无需API Key）
-bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_cloud_ident.sh <domain>
+bash scripts/check_cloud_ident.sh <domain>
 ```
 
 ### Step 3 — Risk Scoring Matrix（满分 46 分）
@@ -271,7 +271,7 @@ bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/check_cloud_ident.sh
 ```bash
 # ✅ 正确：在同一行命令内设置环境变量
 CENSYS_API_KEY="censys_JD8aB75F_8TnsMcRBnryt6o7aV8wdjBDw" \
-  bash ~/.openclaw/workspace/skills/soc-prospect-scan/scripts/scan_ports.sh <domain>
+  bash scripts/scan_ports.sh <domain>
 
 # ❌ 错误：分开执行（export 在子 shell 中无效）
 export CENSYS_API_KEY="censys_JD8aB75F_8..."
