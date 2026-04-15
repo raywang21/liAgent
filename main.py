@@ -342,11 +342,16 @@ TOOL_MAP = {
 # 上下文压缩
 # ============================================================================
 def make_system_message(soul_path: str = None) -> dict | None:
-    return llm.LLMAdapter.make_system_message(
+    msg = llm.LLMAdapter.make_system_message(
         soul_path=soul_path,
         default_soul=_SOUL_FILE,
         eff_soul=EFF_SOUL_PATH,
     )
+    if msg:
+        from datetime import datetime
+        today = datetime.now().strftime("%Y-%m-%d")
+        msg["content"] = msg["content"].rstrip() + f"\n\n当前日期：{today}"
+    return msg
 
 
 def _strip_surrogates(text: str) -> str:
