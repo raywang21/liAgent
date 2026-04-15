@@ -111,7 +111,7 @@ def write_file(file_path: str, content: str) -> str:
 def shell_exec(command: str) -> str:
     """执行 shell 命令（仅用于安全环境，禁止执行未知命令）"""
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=300)
         return f"执行结果：\nstdout:{result.stdout}\nstderr:{result.stderr}"
     except Exception as e:
         return f"命令执行失败：{str(e)}"
@@ -266,7 +266,7 @@ def skill_invoke(skill_name: str, args: str = None, kwargs: dict = None) -> str:
     else:
         cmd_str = f'"{script}" {args}'
     try:
-        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=30, shell=True)
+        result = subprocess.run(cmd_str, capture_output=True, text=True, timeout=300, shell=True)
         output = result.stdout if result.returncode == 0 else result.stderr
         return output if output else f"(exit code {result.returncode}, no output)"
     except subprocess.TimeoutExpired:

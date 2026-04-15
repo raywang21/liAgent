@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>External Security Risk Assessment Report - justech.com</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            color: #e0e0e0;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding: 30px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .header h1 {
+            font-size: 28px;
+            color: #fff;
+            margin-bottom: 10px;
+        }
+        .header .subtitle {
+            color: #888;
+            font-size: 14px;
+        }
+        .score-card {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 40px;
+            margin: 30px 0;
+            flex-wrap: wrap;
+        }
+        .score-main {
+            text-align: center;
+        }
+        .score-number {
+            font-size: 72px;
+            font-weight: bold;
+            color: #ff6b6b;
+            text-shadow: 0 0 30px rgba(255,107,107,0.5);
+        }
+        .score-label {
+            font-size: 18px;
+            color: #888;
+        }
+        .risk-badge {
+            display: inline-block;
+            padding: 8px 20px;
+            background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            color: #fff;
+        }
+        .section {
+            background: rgba(255,255,255,0.05);
+            border-radius: 16px;
+            padding: 25px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .section-title {
+            font-size: 18px;
+            color: #fff;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .summary-box {
+            background: rgba(255,107,107,0.1);
+            border-left: 4px solid #ff6b6b;
+            padding: 20px;
+            border-radius: 0 12px 12px 0;
+            line-height: 1.8;
+            color: #ccc;
+        }
+        .risk-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .risk-item {
+            background: rgba(255,255,255,0.03);
+            padding: 15px;
+            border-radius: 10px;
+            border-left: 3px solid;
+        }
+        .risk-item.high { border-color: #ff6b6b; }
+        .risk-item.medium { border-color: #feca57; }
+        .risk-item.low { border-color: #48dbfb; }
+        .risk-item-title {
+            font-size: 14px;
+            color: #888;
+            margin-bottom: 8px;
+        }
+        .risk-item-content {
+            font-size: 16px;
+            color: #fff;
+            font-weight: 500;
+        }
+        .risk-item-score {
+            font-size: 24px;
+            font-weight: bold;
+            margin-top: 8px;
+        }
+        .high .risk-item-score { color: #ff6b6b; }
+        .medium .risk-item-score { color: #feca57; }
+        .low .risk-item-score { color: #48dbfb; }
+        .detail-list {
+            list-style: none;
+        }
+        .detail-list li {
+            padding: 12px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+        }
+        .detail-list li:last-child { border-bottom: none; }
+        .detail-icon {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-top: 6px;
+            flex-shrink: 0;
+        }
+        .high .detail-icon { background: #ff6b6b; }
+        .medium .detail-icon { background: #feca57; }
+        .low .detail-icon { background: #48dbfb; }
+        .recommendation-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .recommendation-table th,
+        .recommendation-table td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .recommendation-table th {
+            color: #888;
+            font-weight: 500;
+            font-size: 13px;
+        }
+        .recommendation-table td {
+            color: #ddd;
+            font-size: 14px;
+        }
+        .priority-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .priority-badge.p0 { background: #ff6b6b; color: #fff; }
+        .priority-badge.p1 { background: #feca57; color: #1a1a2e; }
+        .priority-badge.p2 { background: #48dbfb; color: #1a1a2e; }
+        .priority-badge.p3 { background: #888; color: #fff; }
+        .radar-visual {
+            text-align: center;
+            padding: 30px;
+            font-family: monospace;
+            font-size: 11px;
+            line-height: 1.3;
+            background: rgba(0,0,0,0.3);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .cta-section {
+            text-align: center;
+            padding: 30px;
+            background: linear-gradient(135deg, rgba(255,107,107,0.2), rgba(78,205,196,0.1));
+            border-radius: 16px;
+            border: 1px solid rgba(255,107,107,0.3);
+        }
+        .cta-section p {
+            font-size: 16px;
+            color: #ccc;
+            margin-bottom: 15px;
+        }
+        .cta-section .contact {
+            font-size: 18px;
+            color: #4ecdc4;
+            font-weight: bold;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            color: #666;
+            font-size: 12px;
+        }
+        .waf-note {
+            background: rgba(78,205,196,0.1);
+            border-left: 3px solid #4ecdc4;
+            padding: 10px 15px;
+            border-radius: 0 8px 8px 0;
+            font-size: 13px;
+            color: #4ecdc4;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🛡️ External Security Risk Assessment Report</h1>
+            <div class="subtitle">Target Domain: justech.com | Assessment Date: 2025 | Cyberbulwark SOCaaS Team</div>
+            <div class="score-card">
+                <div class="score-main">
+                    <div class="score-number">20</div>
+                    <div class="score-label">Total Score (out of 46)</div>
+                </div>
+                <div>
+                    <span class="risk-badge">🔴 HIGH RISK</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">📋 Executive Summary</h2>
+            <div class="summary-box">
+                Jiangsu JST Precision Industrial Co., Ltd. (justech.com) faces medium-to-high security risks, primarily in <strong>three critical areas: missing email domain protection, unconfigured DNSSEC, and extensive typosquatting of brand domains</strong>. While no major vulnerabilities or data leaks were detected, the attack surface is relatively broad. We recommend prioritizing email security and DNS infrastructure hardening.
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">🔍 Risk Details</h2>
+            <div class="risk-grid">
+                <div class="risk-item high">
+                    <div class="risk-item-title">Email Security</div>
+                    <div class="risk-item-content">Domain Spoofable</div>
+                    <div class="risk-item-score">6/11</div>
+                </div>
+                <div class="risk-item high">
+                    <div class="risk-item-title">Web Security</div>
+                    <div class="risk-item-content">HTTP Downgrade & Missing Headers</div>
+                    <div class="risk-item-score">7/12</div>
+                </div>
+                <div class="risk-item low">
+                    <div class="risk-item-title">Port Exposure</div>
+                    <div class="risk-item-content">Minimal Exposure</div>
+                    <div class="risk-item-score">1/9</div>
+                </div>
+                <div class="risk-item high">
+                    <div class="risk-item-title">Typosquatting</div>
+                    <div class="risk-item-content">Brand Asset Loss Risk</div>
+                    <div class="risk-item-score">3/3</div>
+                </div>
+                <div class="risk-item low">
+                    <div class="risk-item-title">CVE Intelligence</div>
+                    <div class="risk-item-content">No Known Vulnerabilities</div>
+                    <div class="risk-item-score">0/3</div>
+                </div>
+                <div class="risk-item medium">
+                    <div class="risk-item-title">Cloud Storage</div>
+                    <div class="risk-item-content">Verify Access Permissions</div>
+                    <div class="risk-item-score">1/3</div>
+                </div>
+                <div class="risk-item high">
+                    <div class="risk-item-title">DNSSEC</div>
+                    <div class="risk-item-content">High DNS Hijacking Risk</div>
+                    <div class="risk-item-score">2/2</div>
+                </div>
+                <div class="risk-item low">
+                    <div class="risk-item-title">IP DNSBL</div>
+                    <div class="risk-item-content">Good IP Reputation</div>
+                    <div class="risk-item-score">0/3</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">🔴 HIGH RISK Details</h2>
+            <ul class="detail-list">
+                <li>
+                    <span class="detail-icon"></span>
+                    <div>
+                        <strong>Email Security — Domain Spoofable</strong><br>
+                        <span style="color:#888;font-size:13px;">• No DMARC record configured — attackers can forge emails from justech.com<br>• No DKIM configured — email integrity cannot be verified<br>• MTA-STS not enabled — emails vulnerable to STARTTLS downgrade attacks</span>
+                    </div>
+                </li>
+                <li>
+                    <span class="detail-icon"></span>
+                    <div>
+                        <strong>DNSSEC — High DNS Hijacking Risk</strong><br>
+                        <span style="color:#888;font-size:13px;">• DNSSEC not enabled — DNS responses can be tampered with (DNS poisoning/hijacking risk)</span>
+                    </div>
+                </li>
+                <li>
+                    <span class="detail-icon"></span>
+                    <div>
+                        <strong>Typosquatting — Brand Asset Loss</strong><br>
+                        <span style="color:#888;font-size:13px;">• <strong>32</strong> registered domain variants found (including justech.ai, justech.io, justech.co) — phishing/squatting risk</span>
+                    </div>
+                </li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">🟡 MEDIUM RISK Details</h2>
+            <ul class="detail-list">
+                <li>
+                    <span class="detail-icon" style="background:#feca57"></span>
+                    <div>
+                        <strong>Web Security — HTTP Downgrade & Missing Headers</strong><br>
+                        <span style="color:#888;font-size:13px;">• HTTP→HTTPS redirect issue (may not be properly configured)<br>• Missing: HSTS, CSP, X-Frame-Options, X-Content-Type-Options headers</span>
+                    </div>
+                </li>
+                <li>
+                    <span class="detail-icon" style="background:#feca57"></span>
+                    <div>
+                        <strong>Cloud Storage — Verify Access Permissions</strong><br>
+                        <span style="color:#888;font-size:13px;">• GCS bucket (justech.storage.googleapis.com) exists but private — verify access policies</span>
+                    </div>
+                </li>
+            </ul>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">✅ Remediation Recommendations</h2>
+            <table class="recommendation-table">
+                <thead>
+                    <tr>
+                        <th>Priority</th>
+                        <th>Issue</th>
+                        <th>Remediation</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><span class="priority-badge p0">P0</span></td>
+                        <td>No DMARC</td>
+                        <td>Add DMARC record, recommend p=quarantine policy, evolve to p=reject long-term</td>
+                    </tr>
+                    <tr>
+                        <td><span class="priority-badge p0">P0</span></td>
+                        <td>No DNSSEC</td>
+                        <td>Contact registrar (Alibaba Cloud) to enable DNSSEC signing</td>
+                    </tr>
+                    <tr>
+                        <td><span class="priority-badge p1">P1</span></td>
+                        <td>MTA-STS Not Configured</td>
+                        <td>Deploy _mta-sts.justech.com endpoint to enforce TLS email transport</td>
+                    </tr>
+                    <tr>
+                        <td><span class="priority-badge p1">P1</span></td>
+                        <td>HTTP Not Redirecting</td>
+                        <td>Configure web server to 301 redirect HTTP port 80 to HTTPS</td>
+                    </tr>
+                    <tr>
+                        <td><span class="priority-badge p2">P2</span></td>
+                        <td>Missing Security Headers</td>
+                        <td>Add Strict-Transport-Security, Content-Security-Policy, X-Frame-Options headers</td>
+                    </tr>
+                    <tr>
+                        <td><span class="priority-badge p3">P3</span></td>
+                        <td>Typosquatting</td>
+                        <td>Purchase key TLD variants (.ai, .io, .co); implement continuous brand monitoring</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2 class="section-title">📊 Risk Radar Chart</h2>
+            <div class="radar-visual">
+<pre>
+                       Email Security (6/11)
+                              ▲
+                             /|\
+                            / | \
+                           /  |  \
+                          /   |   \
+                         /    |    \
+           Typosquatting/     ●     \     Web Security
+              (3/3)           |      \     (7/12)
+                     /        |       \
+                    /         |        \
+                   /          |         \
+                  /           |          \
+    DNSSEC ─────●─────────────●──────────●──── Port Exposure
+      (2/2)      \            |          /       (1/9)
+                  \          |         /
+                   \         |        /
+                    \        |       /
+                     \       |      /
+                      \      ●     /
+                       \    /|\   /
+                        \  / | \ /
+                         \  |  \/
+                          \ | /
+                           ▼▼
+                 Cloud Storage    IP DNSBL
+                    (1/3)         (0/3)
+                          
+                     CVE Intelligence
+                         (0/3)
+</pre>
+            </div>
+        </div>
+
+        <div class="cta-section">
+            <p>💡 Would you like to receive <strong>free initial remediation recommendations</strong> for the risks identified above? Or learn more about our 7×24 SOC monitoring services?</p>
+            <div class="contact">🌐 Contact Cyberbulwark SOCaaS Team Today</div>
+        </div>
+
+        <div class="footer">
+            <p>This report was automatically generated by Cyberbulwark SOCaaS Team | For internal reference only</p>
+        </div>
+    </div>
+</body>
+</html>
