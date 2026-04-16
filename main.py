@@ -108,6 +108,45 @@ def write_file(file_path: str, content: str) -> str:
         return f"写入失败：{e}"
 
 
+def edit_file(file_path: str, old_text: str, new_text: str) -> str:
+    """精准修改文件中的特定文本（old_text → new_text）"""
+    # 1. 检查文件是否存在
+    if not os.path.isfile(file_path):
+        return f"❌ 文件不存在：{file_path}"
+
+    # 2. 读取文件内容
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except PermissionError:
+        return f"❌ 无权限读取：{file_path}"
+
+    # 3. 检查 old_text 是否存在
+    if old_text not in content:
+        preview = old_text[:50] + "..." if len(old_text) > 50 else old_text
+        return f"❌ 未找到要替换的文本：'{preview}'"
+
+    # 4. 检查 old_text 是否唯一（防止误替换多处）
+    count = content.count(old_text)
+    if count > 1:
+        return f"❌ 文本在文件中出现多次（{count}处），请用 write_file 整文件覆写"
+
+    # 5. 执行替换（count=1 确保只替换第一处）
+    new_content = content.replace(old_text, new_text, 1)
+
+    # 6. 写回文件
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(new_content)
+    except PermissionError:
+        return f"❌ 写入失败（权限不足）：{file_path}"
+    except OSError as e:
+        return f"❌ 写入失败：{e}"
+
+    # 7. 返回成功信息
+    return f"✅ 文件已修改：{file_path}"
+
+
 def shell_exec(command: str) -> str:
     """执行 shell 命令（仅用于安全环境，禁止执行未知命令）"""
     try:
@@ -306,6 +345,14 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "edit_file",
+            "description": "精准修改文件中的特定文本（old_text → new_text）。适用于少量文本的精确替换。old_text 必须在文件中唯一匹配，否则返回错误提示。",
+            "parameters": {"type": "object", "properties": {"file_path": {"type": "string", "description": "要修改的文件路径（绝对路径或相对执行目录）"}, "old_text": {"type": "string", "description": "文件中存在的原文（必须精确匹配，含空格/换行）"}, "new_text": {"type": "string", "description": "替换后的新内容"}}, "required": ["file_path", "old_text", "new_text"]}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "shell_exec",
             "description": "执行shell命令",
             "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的shell命令"}}, "required": ["command"]}
@@ -332,6 +379,7 @@ TOOLS = [
 TOOL_MAP = {
     "read_file": read_file,
     "write_file": write_file,
+    "edit_file": edit_file,
     "shell_exec": shell_exec,
     "save_long_memory": save_long_memory,
     "query_long_memory": query_long_memory

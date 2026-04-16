@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企业外部安全风险观测简报 - alipay.com</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; background: #f5f7fa; color: #333; line-height: 1.6; }
+        .container { max-width: 900px; margin: 0 auto; padding: 40px 20px; }
+        .header { background: linear-gradient(135deg, #1a73e8, #0d47a1); color: white; padding: 40px; border-radius: 16px; margin-bottom: 30px; box-shadow: 0 4px 20px rgba(26,115,232,0.3); }
+        .header h1 { font-size: 28px; margin-bottom: 10px; }
+        .header .subtitle { opacity: 0.9; font-size: 16px; }
+        .header .meta { margin-top: 20px; display: flex; gap: 30px; flex-wrap: wrap; }
+        .header .meta-item { font-size: 14px; }
+        .header .meta-label { opacity: 0.8; }
+        .score-badge { display: inline-block; background: rgba(255,255,255,0.2); padding: 8px 20px; border-radius: 50px; font-weight: bold; font-size: 20px; margin-top: 15px; }
+        .risk-medium { background: linear-gradient(135deg, #ff9800, #f57c00); }
+        .section { background: white; border-radius: 12px; padding: 30px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .section h2 { font-size: 20px; color: #1a73e8; margin-bottom: 20px; padding-bottom: 10px; border-bottom: 2px solid #e0e0e0; }
+        .summary-box { background: #e3f2fd; border-left: 4px solid #1a73e8; padding: 20px; border-radius: 0 8px 8px 0; margin-bottom: 20px; }
+        .risk-card { display: flex; gap: 20px; margin-bottom: 20px; }
+        .risk-level { width: 80px; height: 80px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: white; font-size: 14px; text-align: center; flex-shrink: 0; }
+        .risk-high { background: linear-gradient(135deg, #ef5350, #d32f2f); }
+        .risk-medium { background: linear-gradient(135deg, #ff9800, #f57c00); }
+        .risk-low { background: linear-gradient(135deg, #66bb6a, #43a047); }
+        .risk-content { flex: 1; }
+        .risk-content h3 { font-size: 16px; margin-bottom: 8px; }
+        .risk-content p { color: #666; font-size: 14px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; }
+        th { background: #f8f9fa; font-weight: 600; color: #333; }
+        tr:hover { background: #f8f9fa; }
+        .status-ok { color: #43a047; font-weight: 600; }
+        .status-warn { color: #ff9800; font-weight: 600; }
+        .status-error { color: #d32f2f; font-weight: 600; }
+        .radar { background: #f8f9fa; padding: 20px; border-radius: 8px; margin-top: 15px; }
+        .radar-item { display: flex; align-items: center; margin-bottom: 12px; }
+        .radar-label { width: 100px; font-size: 14px; font-weight: 500; }
+        .radar-bar { flex: 1; height: 20px; background: #e0e0e0; border-radius: 10px; overflow: hidden; margin: 0 15px; }
+        .radar-fill { height: 100%; border-radius: 10px; transition: width 0.5s ease; }
+        .radar-fill.high { background: linear-gradient(90deg, #ef5350, #d32f2f); }
+        .radar-fill.medium { background: linear-gradient(90deg, #ff9800, #f57c00); }
+        .radar-fill.low { background: linear-gradient(90deg, #66bb6a, #43a047); }
+        .radar-score { width: 60px; text-align: right; font-weight: 600; font-size: 14px; }
+        .cta { background: linear-gradient(135deg, #1a73e8, #0d47a1); color: white; padding: 25px; border-radius: 12px; text-align: center; margin-top: 30px; }
+        .cta h3 { margin-bottom: 10px; }
+        .cta p { opacity: 0.9; }
+        .footer { text-align: center; margin-top: 30px; color: #999; font-size: 12px; }
+        @media (max-width: 600px) {
+            .risk-card { flex-direction: column; }
+            .radar-label { width: 80px; font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔒 企业外部安全风险观测简报</h1>
+            <p class="subtitle">External Security Risk Assessment Report</p>
+            <div class="meta">
+                <div class="meta-item"><span class="meta-label">目标域名：</span>alipay.com</div>
+                <div class="meta-item"><span class="meta-label">检测时间：</span>2026-04-16</div>
+                <div class="meta-item"><span class="meta-label">服务提供商：</span>Alibaba Cloud CDN/WAF</div>
+            </div>
+            <div class="score-badge">总分：14/46 (🟡 中风险)</div>
+        </div>
+
+        <div class="section">
+            <h2>📋 执行摘要</h2>
+            <div class="summary-box">
+                <p><strong>Alibaba（阿里巴巴）</strong>旗下核心支付平台 <strong>alipay.com</strong> 安全基线整体良好，邮件和Web核心配置较完善，未发现严重漏洞暴露。但<strong>存在33个高危域名抢注变体</strong>以及<strong>关键安全响应头（HSTS/CSP等）全面缺失</strong>，面临钓鱼攻击和中间人劫持风险，需引起重视。</p>
+            </div>
+        </div>
+
+        <div class="section">
+            <h2>⚠️ 风险详情</h2>
+            
+            <h3 style="color:#d32f2f; margin: 20px 0 15px;">🔴 高风险</h3>
+            <div class="risk-card">
+                <div class="risk-level risk-high">高<br>风险</div>
+                <div class="risk-content">
+                    <h3>域名抢注检测</h3>
+                    <p><strong>发现33个已注册的域名变体</strong>，包括 alipay.cn、alipay.io、alipay.co、alipay.net、alipay.app 等，极易被用于钓鱼攻击和品牌仿冒。建议立即对核心变体进行收购或申请商标保护。</p>
+                </div>
+            </div>
+            <div class="risk-card">
+                <div class="risk-level risk-high">高<br>风险</div>
+                <div class="risk-content">
+                    <h3>DNSSEC 未启用</h3>
+                    <p>未检测到 DNSKEY 记录，DNSSEC 未启用。DNS 响应可被中间人篡改，存在 DNS 劫持/投毒风险，可能导致用户被重定向至恶意站点。</p>
+                </div>
+            </div>
+
+            <h3 style="color:#ff9800; margin: 25px 0 15px;">🟡 中风险</h3>
+            <div class="risk-card">
+                <div class="risk-level risk-medium">中<br>风险</div>
+                <div class="risk-content">
+                    <h3>MTA-STS 未配置</h3>
+                    <p>MTA-STS 端点无法访问，邮件传输阶段可被 STARTTLS 降级攻击。建议在 _mta-sts.alipay.com 部署 TLS 强制策略。</p>
+                </div>
+            </div>
+            <div class="risk-card">
+                <div class="risk-level risk-medium">中<br>风险</div>
+                <div class="risk-content">
+                    <h3>Web 安全响应头缺失</h3>
+                    <p>7项关键安全响应头全面缺失：无 HSTS、CSP、X-Frame-Options、X-Content-Type-Options 等，XSS 和点击劫持防御能力薄弱。</p>
+                </div>
+            </div>
+            <div class="risk-card">
+                <div class="risk-level risk-medium">中<br>风险</div>
+                <div class="risk-content">
+                    <h3>云存储桶枚举</h3>
+                    <p>发现37个云存储端点（OSS/S3/GCS），均为私有 bucket。建议确认访问权限配置是否合理。</p>
+                </div>
+            </div>
+
+            <h3 style="color:#43a047; margin: 25px 0 15px;">🟢 低风险（良好）</h3>
+            <table>
+                <tr><th>维度</th><th>状态</th><th>说明</th></tr>
+                <tr><td>SSL 证书</td><td class="status-ok">✓ 有效</td><td>有效期至2026年9月，CN/SAN匹配正确，DigiCert 签发</td></tr>
+                <tr><td>TLS 版本</td><td class="status-ok">✓ 符合标准</td><td>TLS 1.0/1.1 已禁用，仅支持 TLS 1.2</td></tr>
+                <tr><td>HTTP 重定向</td><td class="status-ok">✓ 已配置</td><td>HTTP 正确重定向至 HTTPS</td></tr>
+                <tr><td>邮件认证</td><td class="status-ok">✓ 已配置</td><td>DMARC (quarantine)、SPF (-all)、DKIM 均已正确配置</td></tr>
+                <tr><td>端口暴露</td><td class="status-ok">✓ 低暴露</td><td>仅开放 80/443，无 RDP/SMB 等高危端口</td></tr>
+                <tr><td>DNSBL 黑名单</td><td class="status-ok">✓ 声誉良好</td><td>所有公网 IP 均未被列入黑名单</td></tr>
+                <tr><td>CVE 情报</td><td class="status-ok">✓ 无漏洞</td><td>未发现相关已知漏洞，CISA KEV 未命中</td></tr>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>🛠️ 修复建议</h2>
+            <table>
+                <tr><th>#</th><th>建议项</th><th>优先级</th></tr>
+                <tr><td>1</td><td><strong>域名防护</strong>：立即对 alipay.cn/.io/.co/.net/.app/.ai 等核心变体进行收购或申请商标保护</td><td class="status-error">紧急</td></tr>
+                <tr><td>2</td><td><strong>启用 DNSSEC</strong>：在权威 DNS 服务器配置 DNSKEY/DS 记录，防止 DNS 欺骗攻击</td><td class="status-error">紧急</td></tr>
+                <tr><td>3</td><td><strong>配置 HSTS</strong>：添加 Strict-Transport-Security 响应头，强制 HTTPS 连接</td><td class="status-warn">高</td></tr>
+                <tr><td>4</td><td><strong>部署 CSP</strong>：配置内容安全策略，减少 XSS 攻击面</td><td class="status-warn">高</td></tr>
+                <tr><td>5</td><td><strong>启用 MTA-STS</strong>：在 _mta-sts.alipay.com 部署 TLS 强制策略，保护邮件传输安全</td><td class="status-warn">高</td></tr>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>📊 风险雷达图</h2>
+            <div class="radar">
+                <div class="radar-item">
+                    <span class="radar-label">邮件安全</span>
+                    <div class="radar-bar"><div class="radar-fill medium" style="width:27%"></div></div>
+                    <span class="radar-score">3/11</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">Web安全</span>
+                    <div class="radar-bar"><div class="radar-fill medium" style="width:42%"></div></div>
+                    <span class="radar-score">5/12</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">端口暴露</span>
+                    <div class="radar-bar"><div class="radar-fill low" style="width:0%"></div></div>
+                    <span class="radar-score">0/9</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">域名抢注</span>
+                    <div class="radar-bar"><div class="radar-fill high" style="width:100%"></div></div>
+                    <span class="radar-score">3/3</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">CVE情报</span>
+                    <div class="radar-bar"><div class="radar-fill low" style="width:0%"></div></div>
+                    <span class="radar-score">0/3</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">云存储桶</span>
+                    <div class="radar-bar"><div class="radar-fill medium" style="width:33%"></div></div>
+                    <span class="radar-score">1/3</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">DNSSEC</span>
+                    <div class="radar-bar"><div class="radar-fill high" style="width:100%"></div></div>
+                    <span class="radar-score">2/2</span>
+                </div>
+                <div class="radar-item">
+                    <span class="radar-label">DNSBL</span>
+                    <div class="radar-bar"><div class="radar-fill low" style="width:0%"></div></div>
+                    <span class="radar-score">0/3</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="cta">
+            <h3>需要进一步评估或专业SOC服务？</h3>
+            <p>联系我们获取免费初步修复建议，助您构建全面的外部安全防护体系</p>
+            <p style="margin-top:15px; font-weight:bold;">Cyberbulwark SOCaaS Team</p>
+        </div>
+
+        <div class="footer">
+            <p>本报告基于被动 OSINT 技术生成，仅供安全参考</p>
+            <p>Generated: 2026-04-16 | Powered by Cyberbulwark</p>
+        </div>
+    </div>
+</body>
+</html>

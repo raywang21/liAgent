@@ -5,436 +5,265 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>企业外部安全风险观测简报 - justech.com</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-            min-height: 100vh;
-            padding: 40px 20px;
-            color: #e0e0e0;
-        }
-        .container {
-            max-width: 900px;
-            margin: 0 auto;
-        }
-        .header {
-            text-align: center;
-            margin-bottom: 40px;
-            padding: 30px;
-            background: rgba(255,255,255,0.05);
-            border-radius: 16px;
-            border: 1px solid rgba(255,255,255,0.1);
-        }
-        .header h1 {
-            font-size: 28px;
-            color: #fff;
-            margin-bottom: 10px;
-        }
-        .header .subtitle {
-            color: #888;
-            font-size: 14px;
-        }
-        .score-card {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 40px;
-            margin: 30px 0;
-            flex-wrap: wrap;
-        }
-        .score-main {
-            text-align: center;
-        }
-        .score-number {
-            font-size: 72px;
-            font-weight: bold;
-            color: #ff6b6b;
-            text-shadow: 0 0 30px rgba(255,107,107,0.5);
-        }
-        .score-label {
-            font-size: 18px;
-            color: #888;
-        }
-        .risk-badge {
-            display: inline-block;
-            padding: 8px 20px;
-            background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
-            border-radius: 20px;
-            font-size: 14px;
-            font-weight: bold;
-            color: #fff;
-        }
-        .section {
-            background: rgba(255,255,255,0.05);
-            border-radius: 16px;
-            padding: 25px;
-            margin-bottom: 20px;
-            border: 1px solid rgba(255,255,255,0.1);
-        }
-        .section-title {
-            font-size: 18px;
-            color: #fff;
-            margin-bottom: 20px;
-            padding-bottom: 10px;
-            border-bottom: 1px solid rgba(255,255,255,0.1);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .summary-box {
-            background: rgba(255,107,107,0.1);
-            border-left: 4px solid #ff6b6b;
-            padding: 20px;
-            border-radius: 0 12px 12px 0;
-            line-height: 1.8;
-            color: #ccc;
-        }
-        .risk-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-        }
-        .risk-item {
-            background: rgba(255,255,255,0.03);
-            padding: 15px;
-            border-radius: 10px;
-            border-left: 3px solid;
-        }
-        .risk-item.high {
-            border-color: #ff6b6b;
-        }
-        .risk-item.medium {
-            border-color: #feca57;
-        }
-        .risk-item.low {
-            border-color: #48dbfb;
-        }
-        .risk-item-title {
-            font-size: 14px;
-            color: #888;
-            margin-bottom: 8px;
-        }
-        .risk-item-content {
-            font-size: 16px;
-            color: #fff;
-            font-weight: 500;
-        }
-        .risk-item-score {
-            font-size: 24px;
-            font-weight: bold;
-            margin-top: 8px;
-        }
-        .high .risk-item-score { color: #ff6b6b; }
-        .medium .risk-item-score { color: #feca57; }
-        .low .risk-item-score { color: #48dbfb; }
-        .detail-list {
-            list-style: none;
-        }
-        .detail-list li {
-            padding: 12px 0;
-            border-bottom: 1px solid rgba(255,255,255,0.05);
-            display: flex;
-            align-items: flex-start;
-            gap: 10px;
-        }
-        .detail-list li:last-child {
-            border-bottom: none;
-        }
-        .detail-icon {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            margin-top: 6px;
-            flex-shrink: 0;
-        }
-        .high .detail-icon { background: #ff6b6b; }
-        .medium .detail-icon { background: #feca57; }
-        .low .detail-icon { background: #48dbfb; }
-        .recommendation-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        .recommendation-table th,
-        .recommendation-table td {
-            padding: 12px 15px;
-            text-align: left;
-            border-bottom: 1px solid rgba(255,255,255,0.1);
-        }
-        .recommendation-table th {
-            color: #888;
-            font-weight: 500;
-            font-size: 13px;
-        }
-        .recommendation-table td {
-            color: #ddd;
-            font-size: 14px;
-        }
-        .priority-badge {
-            display: inline-block;
-            padding: 3px 10px;
-            border-radius: 12px;
-            font-size: 12px;
-            font-weight: bold;
-        }
-        .priority-badge.p0 { background: #ff6b6b; color: #fff; }
-        .priority-badge.p1 { background: #feca57; color: #1a1a2e; }
-        .priority-badge.p2 { background: #48dbfb; color: #1a1a2e; }
-        .priority-badge.p3 { background: #888; color: #fff; }
-        .radar-visual {
-            text-align: center;
-            padding: 30px;
-            font-family: monospace;
-            font-size: 11px;
-            line-height: 1.3;
-            background: rgba(0,0,0,0.3);
-            border-radius: 10px;
-            overflow: hidden;
-        }
-        .cta-section {
-            text-align: center;
-            padding: 30px;
-            background: linear-gradient(135deg, rgba(255,107,107,0.2), rgba(78,205,196,0.1));
-            border-radius: 16px;
-            border: 1px solid rgba(255,107,107,0.3);
-        }
-        .cta-section p {
-            font-size: 16px;
-            color: #ccc;
-            margin-bottom: 15px;
-        }
-        .cta-section .contact {
-            font-size: 18px;
-            color: #4ecdc4;
-            font-weight: bold;
-        }
-        .footer {
-            text-align: center;
-            margin-top: 40px;
-            color: #666;
-            font-size: 12px;
-        }
-        .waf-note {
-            background: rgba(78,205,196,0.1);
-            border-left: 3px solid #4ecdc4;
-            padding: 10px 15px;
-            border-radius: 0 8px 8px 0;
-            font-size: 13px;
-            color: #4ecdc4;
-            margin-top: 10px;
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #f5f7fa; color: #333; line-height: 1.6; }
+        .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+        
+        /* Header */
+        .header { background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white; padding: 30px; border-radius: 12px; margin-bottom: 20px; }
+        .header h1 { font-size: 24px; margin-bottom: 10px; }
+        .header .meta { display: flex; gap: 30px; font-size: 14px; opacity: 0.9; }
+        .header .score-box { background: rgba(255,255,255,0.15); padding: 15px 25px; border-radius: 8px; margin-top: 15px; display: inline-block; }
+        .header .score { font-size: 36px; font-weight: bold; }
+        .header .risk-medium { color: #f6e05e; }
+        
+        /* Section */
+        .section { background: white; border-radius: 12px; padding: 25px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .section-title { font-size: 18px; color: #1a365d; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid #e2e8f0; }
+        
+        /* Summary */
+        .summary { background: #ebf8ff; border-left: 4px solid #3182ce; padding: 20px; border-radius: 0 8px 8px 0; }
+        
+        /* Risk Level */
+        .risk-high { color: #c53030; font-weight: bold; }
+        .risk-medium { color: #d69e2e; font-weight: bold; }
+        .risk-low { color: #38a169; font-weight: bold; }
+        
+        /* Table */
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+        th { background: #f7fafc; color: #4a5568; font-weight: 600; }
+        tr:hover { background: #f7fafc; }
+        .score-cell { text-align: center; font-weight: bold; }
+        
+        /* Radar Bar */
+        .bar-container { display: flex; align-items: center; margin: 8px 0; }
+        .bar-label { width: 100px; font-size: 14px; color: #4a5568; }
+        .bar-wrapper { flex: 1; background: #e2e8f0; height: 20px; border-radius: 10px; overflow: hidden; margin: 0 10px; }
+        .bar-fill { height: 100%; border-radius: 10px; transition: width 0.3s; }
+        .bar-fill.high { background: linear-gradient(90deg, #fc8181, #f56565); }
+        .bar-fill.medium { background: linear-gradient(90deg, #f6e05e, #ecc94b); }
+        .bar-fill.low { background: linear-gradient(90deg, #68d391, #48bb78); }
+        .bar-value { width: 60px; text-align: right; font-weight: bold; }
+        
+        /* Recommendation */
+        .rec-item { background: #f0fff4; border-left: 4px solid #38a169; padding: 15px; margin: 10px 0; border-radius: 0 8px 8px 0; }
+        .rec-item strong { color: #276749; }
+        
+        /* CTA */
+        .cta { background: linear-gradient(135deg, #276749 0%, #38a169 100%); color: white; padding: 25px; border-radius: 12px; text-align: center; }
+        .cta h3 { margin-bottom: 10px; }
+        .cta p { opacity: 0.9; margin-bottom: 15px; }
+        .cta .contact { background: white; color: #276749; padding: 12px 25px; border-radius: 25px; font-weight: bold; display: inline-block; }
+        
+        /* Footer */
+        .footer { text-align: center; padding: 20px; color: #718096; font-size: 12px; }
     </style>
 </head>
 <body>
     <div class="container">
+        <!-- Header -->
         <div class="header">
-            <h1>🛡️ 企业外部安全风险观测简报</h1>
-            <div class="subtitle">目标域名：justech.com | 检测时间：2025年 | Cyberbulwark SOCaaS Team</div>
-            <div class="score-card">
-                <div class="score-main">
-                    <div class="score-number">20</div>
-                    <div class="score-label">总分 (满分 46)</div>
-                </div>
-                <div>
-                    <span class="risk-badge">🔴 高风险</span>
-                </div>
+            <h1>🏢 企业外部安全风险观测简报</h1>
+            <div class="meta">
+                <span>� domain: justech.com</span>
+                <span>📅 检测时间: 2026-04-16</span>
+                <span>🏷️ 安全观测</span>
+            </div>
+            <div class="score-box">
+                <span>综合得分</span><br>
+                <span class="score risk-medium">12 / 46</span>
+                <span class="risk-medium">🟡 中风险</span>
             </div>
         </div>
 
+        <!-- 执行摘要 -->
         <div class="section">
             <h2 class="section-title">📋 执行摘要</h2>
-            <div class="summary-box">
-                江苏杰士德精密工业有限公司（justech.com）外部安全态势存在中高风险，主要集中在<strong>邮件域名保护缺失、DNSSEC未配置、以及大量域名变体被抢注</strong>三大隐患。虽未发现重大漏洞或数据泄露，但攻击面较广，建议优先加固邮件安全与DNS基础设施。
+            <div class="summary">
+                <p><strong>justech.com</strong> 当前存在 <span class="risk-medium">中等安全风险</span>，主要问题集中在：</p>
+                <ul style="margin-top: 10px; padding-left: 20px;">
+                    <li>域名被大量恶意抢注（<strong>32个变体已注册</strong>），可能被用于钓鱼网站</li>
+                    <li><strong>DNSSEC 未配置</strong>，存在 DNS 劫持/投毒高风险</li>
+                    <li>邮件传输层缺乏 <strong>MTA-STS 保护</strong>，可被 STARTTLS 降级攻击</li>
+                </ul>
+                <p style="margin-top: 10px;">SSL 证书和 SPF 配置良好，但存在 HTTP 未强制跳转 HTTPS 的降级风险。建议优先处理域名抢注和 DNSSEC 缺失问题。</p>
             </div>
         </div>
 
+        <!-- 风险详情 -->
         <div class="section">
             <h2 class="section-title">🔍 风险详情</h2>
-            <div class="risk-grid">
-                <div class="risk-item high">
-                    <div class="risk-item-title">邮件安全</div>
-                    <div class="risk-item-content">域名可被冒用</div>
-                    <div class="risk-item-score">6/11</div>
-                </div>
-                <div class="risk-item high">
-                    <div class="risk-item-title">Web安全</div>
-                    <div class="risk-item-content">HTTP降级与安全头缺失</div>
-                    <div class="risk-item-score">7/12</div>
-                </div>
-                <div class="risk-item low">
-                    <div class="risk-item-title">端口暴露</div>
-                    <div class="risk-item-content">暴露面较小</div>
-                    <div class="risk-item-score">1/9</div>
-                </div>
-                <div class="risk-item high">
-                    <div class="risk-item-title">域名抢注</div>
-                    <div class="risk-item-content">品牌资产流失</div>
-                    <div class="risk-item-score">3/3</div>
-                </div>
-                <div class="risk-item low">
-                    <div class="risk-item-title">CVE情报</div>
-                    <div class="risk-item-content">未发现已知漏洞</div>
-                    <div class="risk-item-score">0/3</div>
-                </div>
-                <div class="risk-item medium">
-                    <div class="risk-item-title">云存储桶</div>
-                    <div class="risk-item-content">需确认访问权限</div>
-                    <div class="risk-item-score">1/3</div>
-                </div>
-                <div class="risk-item high">
-                    <div class="risk-item-title">DNSSEC</div>
-                    <div class="risk-item-content">DNS劫持风险高</div>
-                    <div class="risk-item-score">2/2</div>
-                </div>
-                <div class="risk-item low">
-                    <div class="risk-item-title">全IP DNSBL</div>
-                    <div class="risk-item-content">IP声誉良好</div>
-                    <div class="risk-item-score">0/3</div>
-                </div>
-            </div>
-        </div>
-
-        <div class="section">
-            <h2 class="section-title">🔴 高风险项详情</h2>
-            <ul class="detail-list">
-                <li>
-                    <span class="detail-icon"></span>
-                    <div>
-                        <strong>邮件安全 — 域名可被冒用</strong><br>
-                        <span style="color:#888;font-size:13px;">• 未配置DMARC记录，攻击者可伪造justech.com域名发送钓鱼邮件<br>• 未配置DKIM，邮件完整性无法验证<br>• 未启用MTA-STS，邮件传输可被STARTTLS降级攻击</span>
-                    </div>
-                </li>
-                <li>
-                    <span class="detail-icon"></span>
-                    <div>
-                        <strong>DNSSEC — DNS劫持风险高</strong><br>
-                        <span style="color:#888;font-size:13px;">• 未启用DNSSEC，DNS响应可被中间人篡改，存在DNS投毒/劫持风险</span>
-                    </div>
-                </li>
-                <li>
-                    <span class="detail-icon"></span>
-                    <div>
-                        <strong>域名抢注 — 品牌资产流失</strong><br>
-                        <span style="color:#888;font-size:13px;">• 发现<strong>32个</strong>justech相关域名变体已被注册（包括justech.ai、justech.io、justech.co等），存在钓鱼/抢注风险</span>
-                    </div>
-                </li>
-            </ul>
-        </div>
-
-        <div class="section">
-            <h2 class="section-title">🟡 中风险项详情</h2>
-            <ul class="detail-list">
-                <li>
-                    <span class="detail-icon" style="background:#feca57"></span>
-                    <div>
-                        <strong>Web安全 — HTTP降级与安全头缺失</strong><br>
-                        <span style="color:#888;font-size:13px;">• HTTP→HTTPS重定向异常（可能未正确配置）<br>• 缺少HSTS、CSP、X-Frame-Options、X-Content-Type-Options安全头</span>
-                    </div>
-                </li>
-                <li>
-                    <span class="detail-icon" style="background:#feca57"></span>
-                    <div>
-                        <strong>云存储桶 — 需确认访问权限</strong><br>
-                        <span style="color:#888;font-size:13px;">• 发现GCS bucket（justech.storage.googleapis.com）存在但私有，建议排查访问策略</span>
-                    </div>
-                </li>
-            </ul>
-        </div>
-
-        <div class="section">
-            <h2 class="section-title">✅ 修复建议</h2>
-            <table class="recommendation-table">
+            
+            <h3 style="color: #c53030; margin: 15px 0 10px;">🔴 高风险</h3>
+            <table>
                 <thead>
                     <tr>
-                        <th>优先级</th>
-                        <th>问题</th>
-                        <th>修复方案</th>
+                        <th>维度</th>
+                        <th>发现</th>
+                        <th style="width: 80px;">得分</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
-                        <td><span class="priority-badge p0">P0</span></td>
-                        <td>无DMARC</td>
-                        <td>添加DMARC记录，建议策略 p=quarantine，长期演进至 p=reject</td>
+                        <td><strong>域名抢注</strong></td>
+                        <td>发现 <strong>32个</strong> 已注册域名变体（如 justech.co/.io/.ai/.app 等），可能被用于钓鱼网站</td>
+                        <td class="score-cell risk-high">3/3</td>
                     </tr>
                     <tr>
-                        <td><span class="priority-badge p0">P0</span></td>
-                        <td>无DNSSEC</td>
-                        <td>联系域名注册商（阿里云）启用DNSSEC签名</td>
+                        <td><strong>DNSSEC</strong></td>
+                        <td>未配置 DNSKEY 记录，DNS 响应可被中间人篡改（DNS 劫持/投毒风险高）</td>
+                        <td class="score-cell risk-high">2/2</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3 style="color: #d69e2e; margin: 20px 0 10px;">🟡 中风险</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>维度</th>
+                        <th>发现</th>
+                        <th style="width: 80px;">得分</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>邮件安全</strong></td>
+                        <td>无 DMARC 记录（域名可被冒用）；无 DKIM；未配置 MTA-STS（邮件传输可被 STARTTLS 降级攻击）</td>
+                        <td class="score-cell risk-medium">5/11</td>
                     </tr>
                     <tr>
-                        <td><span class="priority-badge p1">P1</span></td>
-                        <td>未配置MTA-STS</td>
-                        <td>部署 _mta-sts.justech.com 端点，强制TLS邮件传输</td>
+                        <td><strong>端口暴露</strong></td>
+                        <td>24个端口暴露，包括 8080/9000 等备选 Web 端口</td>
+                        <td class="score-cell risk-medium">1/9</td>
                     </tr>
                     <tr>
-                        <td><span class="priority-badge p1">P1</span></td>
-                        <td>HTTP未重定向</td>
-                        <td>配置Web服务器将HTTP 80端口301重定向至HTTPS</td>
+                        <td><strong>云存储</strong></td>
+                        <td>发现 Google Cloud Storage bucket（私有），需确认权限配置</td>
+                        <td class="score-cell risk-medium">1/3</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h3 style="color: #38a169; margin: 20px 0 10px;">🟢 低风险</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>维度</th>
+                        <th>发现</th>
+                        <th style="width: 80px;">得分</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Web 安全</strong></td>
+                        <td>SSL 证书有效（200天）；TLS 1.0/1.1 已禁用；CN/SAN 匹配 ✅</td>
+                        <td class="score-cell risk-low">2/12</td>
                     </tr>
                     <tr>
-                        <td><span class="priority-badge p2">P2</span></td>
-                        <td>安全头缺失</td>
-                        <td>响应头添加 Strict-Transport-Security、Content-Security-Policy、X-Frame-Options</td>
+                        <td><strong>CVE 情报</strong></td>
+                        <td>检测到 WAF/Anti-bot 盾，站点防护较好</td>
+                        <td class="score-cell risk-low">0/3</td>
                     </tr>
                     <tr>
-                        <td><span class="priority-badge p3">P3</span></td>
-                        <td>域名抢注</td>
-                        <td>收购核心TLD变体（.ai、.io、.co）；持续监控仿冒域名</td>
+                        <td><strong>全IP DNSBL</strong></td>
+                        <td>公网 IP 未被 DNSBL 标记，声誉良好</td>
+                        <td class="score-cell risk-low">0/3</td>
                     </tr>
                 </tbody>
             </table>
         </div>
 
+        <!-- 修复建议 -->
         <div class="section">
-            <h2 class="section-title">📊 风险雷达图</h2>
-            <div class="radar-visual">
-<pre>
-                         邮件安全 (6/11)
-                              ▲
-                             /|\
-                            / | \
-                           /  |  \
-                          /   |   \
-                         /    |    \
-           域名抢注     /     ●     \     Web安全
-           (3/3)      /      |      \     (7/12)
-                     /       |       \
-                    /        |        \
-                   /         |         \
-                  /          |          \
-    DNSSEC ─────●────────────●──────────●──── 端口暴露
-    (2/2)        \           |          /     (1/9)
-                  \          |         /
-                   \         |        /
-                    \        |       /
-                     \       |      /
-                      \      |     /
-                       \     |    /
-                        \    ●   /
-                         \  /|\  /
-                          \/ | \/
-                           \ | /
-                            ▼▼
-                      云存储桶    全IP DNSBL
-                      (1/3)      (0/3)
-                          
-                         CVE情报
-                         (0/3)
-</pre>
+            <h2 class="section-title">🛠️ 修复建议</h2>
+            
+            <div class="rec-item">
+                <p><strong>1. 域名抢注 →</strong> 立即注册 justech.io/.ai/.app/.co 等主流 TLD，防止品牌被滥用</p>
+            </div>
+            <div class="rec-item">
+                <p><strong>2. DNSSEC →</strong> 联系域名注册商（阿里云）启用 DNSSEC，签署 DNS 记录</p>
+            </div>
+            <div class="rec-item">
+                <p><strong>3. DMARC →</strong> 配置 DMARC 策略（建议 <code>v=DMARC1; p=quarantine; rua=mailto:安全邮箱</code>）</p>
+            </div>
+            <div class="rec-item">
+                <p><strong>4. MTA-STS →</strong> 在 <code>_mta-sts.justech.com</code> 部署 MTA-STS 策略文件</p>
+            </div>
+            <div class="rec-item">
+                <p><strong>5. HTTP 跳转 →</strong> 配置 Web 服务器强制 301 重定向 HTTP → HTTPS</p>
             </div>
         </div>
 
-        <div class="cta-section">
-            <p>💡 如果您希望获得针对上述风险的<strong>免费初步修复建议</strong>，或需要 7×24 小时 SOC 安全监控服务，欢迎联系我们。</p>
-            <div class="contact">🌐 Cyberbulwark SOCaaS Team</div>
+        <!-- 风险雷达图 -->
+        <div class="section">
+            <h2 class="section-title">📊 风险雷达图</h2>
+            
+            <div class="bar-container">
+                <span class="bar-label">邮件安全</span>
+                <div class="bar-wrapper"><div class="bar-fill medium" style="width: 45%;"></div></div>
+                <span class="bar-value">5/11</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">Web 安全</span>
+                <div class="bar-wrapper"><div class="bar-fill low" style="width: 17%;"></div></div>
+                <span class="bar-value">2/12</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">端口暴露</span>
+                <div class="bar-wrapper"><div class="bar-fill low" style="width: 11%;"></div></div>
+                <span class="bar-value">1/9</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">域名抢注</span>
+                <div class="bar-wrapper"><div class="bar-fill high" style="width: 100%;"></div></div>
+                <span class="bar-value risk-high">3/3 ⚠️</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">CVE 情报</span>
+                <div class="bar-wrapper"><div class="bar-fill low" style="width: 0%;"></div></div>
+                <span class="bar-value">0/3</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">云存储桶</span>
+                <div class="bar-wrapper"><div class="bar-fill low" style="width: 33%;"></div></div>
+                <span class="bar-value">1/3</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">DNSSEC</span>
+                <div class="bar-wrapper"><div class="bar-fill high" style="width: 100%;"></div></div>
+                <span class="bar-value risk-high">2/2 ⚠️</span>
+            </div>
+            
+            <div class="bar-container">
+                <span class="bar-label">全IP DNSBL</span>
+                <div class="bar-wrapper"><div class="bar-fill low" style="width: 0%;"></div></div>
+                <span class="bar-value">0/3</span>
+            </div>
+            
+            <div style="margin-top: 20px; padding: 15px; background: #f7fafc; border-radius: 8px; text-align: center;">
+                <strong>总分：12/46</strong> &nbsp;|&nbsp; <span class="risk-medium">🟡 中风险</span>
+            </div>
+        </div>
+
+        <!-- CTA -->
+        <div class="cta">
+            <h3>📞 后续行动</h3>
+            <p>如需进一步修复建议或 SOC 安全服务支持，欢迎联系获取 <strong>免费初步修复方案</strong></p>
+            <div class="contact">Cyberbulwark SOCaaS Team</div>
+            <p style="margin-top: 20px; font-size: 14px;">您最希望优先解决哪个安全风险？DNSSEC 部署还是域名抢注防护？</p>
         </div>
 
         <div class="footer">
-            <p>本报告由 Cyberbulwark SOCaaS Team 自动生成 | 仅供内部参考</p>
+            <p>本报告由 Cyberbulwark SOCaaS Team 自动生成 | 检测时间: 2026-04-16</p>
+            <p>仅供内部参考，不存储任何个人隐私信息</p>
         </div>
     </div>
 </body>
