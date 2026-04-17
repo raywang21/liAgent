@@ -21,7 +21,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # 使用绝对路径，避免 /home/shiny/ 与 /mnt/d/ 路径混用导致文件找不到
 _AGENT_DIR = Path("/home/shiny/ray-projects/JavaProjects/OtherTry/liAgent").resolve()
-AGENT_MAIN = _AGENT_DIR / "main.py"
+AGENT_MAIN = _AGENT_DIR / "onepass.py"
 RECORD_FILE = _AGENT_DIR / "test_record.json"
 
 # OpenSearch 环境变量从 .env 统一读取（main.py 已加载到 os.environ）
