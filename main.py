@@ -69,23 +69,6 @@ def chat_loop(init_messages: list = None):
                 messages.append(sys_msg)
             print("Agent：上下文已清空！")
             continue
-        if user_input.startswith("/context?"):
-            # /context? → 追加消息，让 LLM 生成中文分析
-            messages.append({"role": "user", "content": _strip_surrogates(user_input)})
-            turn_start_len = len(messages)
-            while True:
-                result = llm_chat(messages, tools=TOOLS)
-                if result.error is not None:
-                    handle_error(result.error)
-                    messages = messages[:turn_start_len]
-                    break
-                if not execute_tools(messages, result, TOOL_MAP):
-                    break
-            reply_text = extract_content(result)
-            if reply_text:
-                print(f"Agent：{_normalize_text(reply_text)}")
-            continue
-
         if user_input == "/context":
             # /context → 本地打印消息结构，不调用 LLM
             cmd_context(messages)
