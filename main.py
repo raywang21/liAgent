@@ -26,17 +26,16 @@ from tools import (
     TOOL_MAP,
     load_skills,
     register_skill_tools,
-    compact_context,
     skill_meta,
 )
 from agent_core import execute_tools
-from context import cmd_context, cmd_savecontext, cmd_loadcontext, ctx_usage
+from context import cmd_context, cmd_savecontext, cmd_loadcontext, ctx_usage, compact_context
 
 # ============================================================================
 # 交互循环
 # ============================================================================
 def chat_loop(init_messages: list = None):
-    print("=== 极简Agent启动成功，输入/quit退出, 输入/compact压缩上下文, 输入/clear清空上下文 ===")
+    print("=== 极简Agent启动成功，输入/quit退出，输入/compact压缩上下文，输入/clear清空上下文 ===")
     print("正在加载 skills...")
     loaded_skills = load_skills()
     register_skill_tools()
@@ -70,7 +69,25 @@ def chat_loop(init_messages: list = None):
                 messages.append(sys_msg)
             print("Agent：上下文已清空！")
             continue
-        if user_input.startswith("/context"):
+        if user_input.startswith("/context?"):
+            # /context? → 追加消息，让 LLM 生成中文分析
+            messages.append({"role": "user", "content": _strip_surrogates(user_input)})
+            turn_start_len = len(messages)
+            while True:
+                result = llm_chat(messages, tools=TOOLS)
+                if result.error is not None:
+                    handle_error(result.error)
+                    messages = messages[:turn_start_len]
+                    break
+                if not execute_tools(messages, result, TOOL_MAP):
+                    break
+            reply_text = extract_content(result)
+            if reply_text:
+                print(f"Agent：{_normalize_text(reply_text)}")
+            continue
+
+        if user_input == "/context":
+            # /context → 本地打印消息结构，不调用 LLM
             cmd_context(messages)
             continue
         if user_input.startswith("/savecontext"):
@@ -136,10 +153,6 @@ if __name__ == "__main__":
         llm_adapter.EFF_SOUL_PATH = args.soul
         print(f"[info] 使用自定义 SOUL 文件: {args.soul}")
 
-    # 预加载 skills
-    loaded_skills = load_skills()
-    register_skill_tools()
-
     # --loadcontext
     init_messages = None
     if args.loadcontext:
@@ -149,6 +162,8 @@ if __name__ == "__main__":
 
     # --info
     if args.info:
+        loaded_skills = load_skills()
+        register_skill_tools()
         print(f"=== liAgent 信息 ===")
         print(f"Provider: {llm.LLM_PROVIDER()}")
         print(f"Model: {llm.LLM_MODEL()}  (temperature={llm.LLM_TEMPERATURE()})")

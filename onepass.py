@@ -34,9 +34,9 @@ from tools import (
     TOOL_MAP,
     load_skills,
     register_skill_tools,
-    compact_context,
     skill_meta,
 )
+from context import compact_context, cmd_savecontext, cmd_loadcontext
 from context import cmd_context, cmd_savecontext, cmd_loadcontext, ctx_usage
 
 

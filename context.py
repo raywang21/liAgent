@@ -77,3 +77,30 @@ def cmd_loadcontext(filepath: str):
     messages = payload.get("messages", [])
     print(f"✅ 已加载 {len(messages)} 条消息（Provider={saved_provider}）")
     return messages
+
+
+def compact_context(messages: list, force: bool = False):
+    """压缩对话历史，保留 system 消息，将非 system 消息压缩为一条摘要。"""
+    system_msgs = [m for m in messages if m.get("role") == "system"]
+    history = [m for m in messages if m.get("role") != "system"]
+    history_json = json.dumps(history, ensure_ascii=False)
+
+    if not force:
+        context_window = llm.LLM_CONTEXT_WINDOW()
+        buffer_tokens = 3000
+        threshold_ratio = 0.70
+        chars_per_token = 3.5
+        threshold_chars = int((context_window - buffer_tokens) * chars_per_token * threshold_ratio)
+        if len(history_json) <= threshold_chars:
+            return system_msgs + history
+
+    compact_prompt = f"将以下对话历史压缩为精简摘要，保留核心信息和关键事实，去除冗余（比如调用工具过程），压缩后不能超过100个字符：\n{history_json}"
+    result = llm.llm_chat([{"role": "user", "content": compact_prompt}], temperature=0, timeout=120)
+    if result.error is not None:
+        print(f"[compact] 压缩失败：{type(result.error).__name__}: {result.error}")
+        return system_msgs + history
+    if result.content is None:
+        print(f"[compact] 压缩失败：content is None（API 无返回）")
+        return system_msgs + history
+    compressed = [{"role": "assistant", "content": f"【历史对话摘要】{result.content}"}]
+    return system_msgs + compressed
